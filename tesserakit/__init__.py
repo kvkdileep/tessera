@@ -2,6 +2,7 @@
 
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_board, load_image
 from tesserakit.graph import ResourceConflict, validate_hardware_graph, diff_capabilities
+from tesserakit.agent_mgr import AgentManager, AgentPackage, load_agent_repo
 from tesserakit.builder import BuildReport, build_image, simulate_image
 from tesserakit.cache import BuildCache, compute_module_key
 from tesserakit.cap_pack import estimate_footprint_kb, resolve_full_capabilities
@@ -21,6 +22,8 @@ __all__ = [
     "DriverDecl",
     "ImageSpec",
     "ResourceConflict",
+    "AgentPackage",
+    "AgentManager",
     "BuildReport",
     "BuildCache",
     "PackageReport",
@@ -30,6 +33,7 @@ __all__ = [
     "RpiPackageReport",
     "load_board",
     "load_image",
+    "load_agent_repo",
     "load_repo",
     "load_maintainers",
     "route_changed_files",

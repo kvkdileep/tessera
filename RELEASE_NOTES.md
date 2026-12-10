@@ -8,7 +8,8 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 | Release | Commit | Date | Status | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
-| **v1.0.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | A/B OTA RootFS distro packager & iterative 5-gate Linux-distro readiness loop (`100%`) |
+| **v1.1.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Agent Manager (`tess agent`), signed agent catalog (`pkg/agents_repo.json`), token mint/revoke, `/v1/agents/connect` & `/v1/agents/installed` |
+| **v1.0.0** | `d58e6f3` | 2026-12-10 | Committed locally (pending push) | A/B OTA RootFS distro packager & iterative 5-gate Linux-distro readiness loop (`100%`) |
 | **v0.9.5** | `18652f7` | 2026-12-10 | Committed locally (pending push) | Signed package manager (`pkg/repo.json`, dependency solver, atomic rollbacks) |
 | **v0.9.0** | `986a521` | 2026-12-10 | Committed locally (pending push) | POSIX/Linux ABI syscall compatibility (`compat/linux_abi.tes`) & coreutils (`userland/`) |
 | **v0.8.0** | `cadd94b` | 2026-12-10 | Committed locally (pending push) | Capability-scoped init supervisor (`init/`) & 5 core services (`services/`) |
@@ -27,7 +28,14 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 ---
 
-## v1.0.0 — A/B OTA RootFS & Linux-Distribution Readiness Loop
+## v1.1.0 — Agent Manager & Secure OS API Plugin Bus
+- Added [pkg/agents_repo.json](pkg/agents_repo.json) and [tesserakit/agent_mgr.py](tesserakit/agent_mgr.py) (`tessera_cli.py agent search|list|install|remove|rollback`): signed agent/plugin installation, dependency resolution, `approved_caps` least-privilege gating, automatic `TokenAuthority` token minting, and instant token/peer revocation on remove or rollback.
+- Extended [os_agent/server.py](os_agent/server.py) with `POST /v1/agents/connect` and `GET /v1/agents/installed`, plus `unrevoke_peer` in [os_agent/auth.py](os_agent/auth.py).
+- Integrated default OS agent provisioning into [tesserakit/distro.py](tesserakit/distro.py) (`DEFAULT_DISTRO_AGENTS`) and added [docs/AGENT_MANAGER.md](docs/AGENT_MANAGER.md).
+
+---
+
+## v1.0.0 — A/B OTA RootFS & Linux-Distribution Readiness Loop (`d58e6f3`)
 - Added [tesserakit/distro.py](tesserakit/distro.py) (`tessera_cli.py distro-build`) assembling full kernel + drivers + init services + signed package DB + A/B OTA slots (`ota_slots.json`, `ota_switch_and_verify`).
 - Added [tesserakit/distro_loop.py](tesserakit/distro_loop.py) (`tessera_cli.py distro-loop`) iteratively verifying all 5 distribution readiness pillars (`kernel_and_drivers`, `init_services`, `posix_userland`, `signed_pkg_mgr`, `ota_ab_rootfs`) to `100.0%`.
 - Added [docs/DISTRO_ARCHITECTURE.md](docs/DISTRO_ARCHITECTURE.md), updated [MAINTAINERS.json](MAINTAINERS.json) and [.github/workflows/tessera-ci.yml](.github/workflows/tessera-ci.yml).

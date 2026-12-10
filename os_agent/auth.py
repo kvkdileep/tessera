@@ -99,6 +99,9 @@ class TokenAuthority:
     def revoke_peer(self, peer_id: str) -> None:
         self._revoked_peers.add(peer_id.strip())
 
+    def unrevoke_peer(self, peer_id: str) -> None:
+        self._revoked_peers.discard(peer_id.strip())
+
     def verify(self, token: str, now: Optional[float] = None) -> Optional[AgentSession]:
         parts = token.strip().split(".")
         if len(parts) != 3 or parts[0] != "tess1":

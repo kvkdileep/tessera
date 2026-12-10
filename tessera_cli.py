@@ -20,6 +20,7 @@ from telemetry.evolver import synthesize_evolution
 from tessera.checker import check_module
 from tessera.formatter import format_module
 from tessera.parser import ParseError, parse_source
+from tesserakit.agent_mgr import AgentManager
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.distro import build_distro_image
 from tesserakit.distro_loop import run_distro_iteration_loop
@@ -136,6 +137,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_pkg.add_argument("--root", type=Path, default=Path("."))
     p_pkg.add_argument("--state", type=Path, default=Path(".tessera-cache/pkgdb"))
 
+    p_agent = sub.add_parser("agent", help="Agent Manager: install agents/plugins and provision secure OS API tokens")
+    p_agent.add_argument("action", choices=["search", "list", "install", "remove", "rollback"])
+    p_agent.add_argument("target", nargs="?", default="")
+    p_agent.add_argument("--root", type=Path, default=Path("."))
+    p_agent.add_argument("--state", type=Path, default=Path(".tessera-cache/agents"))
+    p_agent.add_argument("--secret", type=str, default="tessera-dev-secret")
+
     p_db = sub.add_parser("distro-build", help="Build full distribution image with init services, pkgdb, and A/B OTA slots")
     p_db.add_argument("image", type=Path)
     p_db.add_argument("--root", type=Path, default=Path("."))
@@ -190,7 +198,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "agent-serve":
         runtime = OSAgentRuntime(args.image, root_dir=args.root)
         authority = TokenAuthority(secret=args.secret.encode("utf-8"))
-        server, bound_port = start_agent_server(runtime, authority, host=args.host, port=args.port)
+        am = AgentManager(
+            args.root / "pkg" / "agents_repo.json",
+            state_dir=args.root / ".tessera-cache" / "agents",
+            root_dir=args.root,
+            authority=authority,
+        )
+        server, bound_port = start_agent_server(
+            runtime, authority, host=args.host, port=args.port, agent_manager=am
+        )
         print(f"TesseraOS A2A Agent listening on http://{args.host}:{bound_port}")
         try:
             server.serve_forever()
@@ -272,6 +288,33 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.action == "rollback":
             gen = int(args.target) if args.target.isdigit() else None
             res = pm.rollback(gen)
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
+    if args.cmd == "agent":
+        authority = TokenAuthority(secret=args.secret.encode("utf-8"))
+        am = AgentManager(
+            args.root / "pkg" / "agents_repo.json",
+            state_dir=args.state,
+            root_dir=args.root,
+            authority=authority,
+        )
+        if args.action == "search":
+            print(json.dumps({"agents": am.search(args.target)}, indent=2))
+            return 0
+        if args.action == "list":
+            print(json.dumps(am.list_installed(), indent=2))
+            return 0
+        if args.action == "install":
+            res = am.install_agent(args.target)
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
+        if args.action == "remove":
+            res = am.remove_agent(args.target)
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
+        if args.action == "rollback":
+            gen = int(args.target) if args.target.isdigit() else None
+            res = am.rollback(gen)
             print(json.dumps(res, indent=2))
             return 0 if res["ok"] else 1
     if args.cmd == "distro-build":

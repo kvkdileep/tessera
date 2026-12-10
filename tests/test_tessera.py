@@ -26,6 +26,7 @@ from tessera.checker import check_module
 from tessera.codegen_c import generate_c
 from tessera.formatter import format_module
 from tessera.parser import parse_source
+from tesserakit.agent_mgr import AgentManager
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.cap_pack import resolve_full_capabilities
 from tesserakit.distro import build_distro_image, ota_switch_and_verify
@@ -1379,6 +1380,76 @@ class DistroReleaseLoopTests(unittest.TestCase):
             self.assertTrue(loop_res["ok"], loop_res)
             self.assertEqual(loop_res["readiness_pct"], 100.0)
             self.assertTrue(all(loop_res["checks"].values()))
+
+
+class AgentManagerTests(unittest.TestCase):
+    def test_v110_agent_install_api_connect_escalation_block_and_revoke(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            authority = TokenAuthority(secret=b"agent-mgr-secret")
+            am = AgentManager(
+                ROOT / "pkg" / "agents_repo.json",
+                state_dir=Path(tmp) / "agents",
+                root_dir=ROOT,
+                authority=authority,
+            )
+
+            # 1. Least-privilege policy blocks unapproved capabilities
+            denied = am.install_agent("net-sec-agent", approved_caps=["disk.inspect", "sys.inspect"])
+            self.assertFalse(denied["ok"])
+            self.assertEqual(denied["error_code"], "AGENT_CAP_ESCALATION_DENIED")
+
+            # 2. Install bbmc-agent (pulls storage-guardian-agent & net-sec-agent)
+            res = am.install_agent("bbmc-agent")
+            self.assertTrue(res["ok"])
+            self.assertEqual(
+                res["newly_installed"],
+                ["storage-guardian-agent", "net-sec-agent", "bbmc-agent"],
+            )
+            bbmc_token = str(res["token"])
+
+            # 3. Connect installed agent securely to OS HTTP APIs
+            runtime = OSAgentRuntime(ROOT / "images" / "server_intel_ocp.image.json", root_dir=ROOT)
+            handler_cls = make_agent_handler(runtime, authority, agent_manager=am)
+            helper = OSAgentSearchAndA2ATests()
+
+            status, conn = helper._invoke_handler(
+                handler_cls,
+                "POST",
+                "/v1/agents/connect",
+                headers={"Authorization": f"Bearer {bbmc_token}"},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(conn["connected_agent"], "bbmc-agent")
+            self.assertIn("POST /v1/agent/job [intent:ocp_bbmc]", conn["exposed_apis"])
+
+            status, listed = helper._invoke_handler(
+                handler_cls,
+                "GET",
+                "/v1/agents/installed",
+                headers={"Authorization": f"Bearer {bbmc_token}"},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(listed["count"], 3)
+
+            # 4. Removing agent immediately revokes its OS API token -> 401
+            rem = am.remove_agent("bbmc-agent")
+            self.assertTrue(rem["ok"])
+            self.assertTrue(rem["revoked"])
+            status, _ = helper._invoke_handler(
+                handler_cls,
+                "POST",
+                "/v1/agents/connect",
+                headers={"Authorization": f"Bearer {bbmc_token}"},
+            )
+            self.assertEqual(status, 401)
+
+            # 5. Installing another agent then rolling back revokes the rolled-back agent
+            am.install_agent("hpm-fpga-agent")
+            fpga_list = am.list_installed()
+            self.assertIn("hpm-fpga-agent", fpga_list["agents"])
+            rb = am.rollback(2)
+            self.assertTrue(rb["ok"])
+            self.assertIn("hpm-fpga-agent", rb["revoked_agents"])
 
 
 if __name__ == "__main__":

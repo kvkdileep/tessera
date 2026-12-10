@@ -1,4 +1,4 @@
-"""Lightweight HTTP/JSON A2A gateway so external agents can authenticate & run OS jobs."""
+"""Lightweight HTTP/JSON A2A gateway so external and installed agents connect securely."""
 
 from __future__ import annotations
 
@@ -10,8 +10,12 @@ from os_agent.auth import AgentSession, TokenAuthority
 from os_agent.runtime import OSAgentRuntime
 
 
-def make_agent_handler(runtime: OSAgentRuntime, authority: TokenAuthority):
-    """Create an HTTP handler bound to the OSAgentRuntime and TokenAuthority."""
+def make_agent_handler(
+    runtime: OSAgentRuntime,
+    authority: TokenAuthority,
+    agent_manager: Optional[object] = None,
+):
+    """Create an HTTP handler bound to OSAgentRuntime, TokenAuthority, and AgentManager."""
 
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
@@ -55,36 +59,16 @@ def make_agent_handler(runtime: OSAgentRuntime, authority: TokenAuthority):
                     },
                 )
                 return
-            if self.path == "/v1/agent/attenuate":
-                auth_hdr = self.headers.get("Authorization", "")
-                parent_token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
-                body = self._read_json() or {}
-                sub_peer = str(body.get("sub_peer", ""))
-                subset_caps = list(body.get("caps", []))
-                ttl = int(body.get("ttl_seconds", 900))
-                delegated = authority.attenuate(
-                    parent_token=parent_token,
-                    sub_peer=sub_peer,
-                    subset_caps=subset_caps,
-                    ttl_seconds=ttl,
-                )
-                if delegated is None:
-                    self._send_json(403, {"ok": False, "error": "ATTENUATION_DENIED"})
-                    return
-                self._send_json(200, {"ok": True, "token": delegated, "sub_peer": sub_peer})
-                return
 
-            if self.path == "/v1/agent/revoke":
+            if self.path == "/v1/agents/installed":
                 session = self._auth_from_header()
                 if session is None:
                     self._send_json(401, {"ok": False, "error": "AUTH_REQUIRED"})
                     return
-                body = self._read_json() or {}
-                if "token" in body:
-                    authority.revoke_token(str(body["token"]))
-                if "peer_id" in body:
-                    authority.revoke_peer(str(body["peer_id"]))
-                self._send_json(200, {"ok": True, "revoked": True})
+                if agent_manager is None:
+                    self._send_json(200, {"ok": True, "count": 0, "agents": {}})
+                    return
+                self._send_json(200, {"ok": True, **agent_manager.list_installed()})
                 return
 
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
@@ -153,6 +137,34 @@ def make_agent_handler(runtime: OSAgentRuntime, authority: TokenAuthority):
                 self._send_json(200, {"ok": True, "revoked": True})
                 return
 
+            if self.path == "/v1/agents/connect":
+                session = self._auth_from_header()
+                if session is None:
+                    self._send_json(401, {"ok": False, "error": "AUTH_REQUIRED"})
+                    return
+                installed_info: Dict[str, object] = {}
+                if agent_manager is not None:
+                    installed_info = agent_manager.list_installed().get("agents", {}).get(session.peer_id, {})
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "connected_agent": session.peer_id,
+                        "granted_caps": sorted(session.caps),
+                        "exposed_apis": installed_info.get(
+                            "exposed_apis",
+                            ["POST /v1/agent/job", "GET /v1/agent/jobs", "POST /v1/agent/attenuate"],
+                        ),
+                        "os_endpoints": {
+                            "submit_job": "POST /v1/agent/job",
+                            "job_history": "GET /v1/agent/jobs",
+                            "attenuate_token": "POST /v1/agent/attenuate",
+                            "list_agents": "GET /v1/agents/installed",
+                        },
+                    },
+                )
+                return
+
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
     return _Handler
@@ -163,7 +175,10 @@ def start_agent_server(
     authority: TokenAuthority,
     host: str = "127.0.0.1",
     port: int = 7355,
+    agent_manager: Optional[object] = None,
 ) -> Tuple[ThreadingHTTPServer, int]:
     """Start the local A2A OS Agent HTTP server."""
-    server = ThreadingHTTPServer((host, port), make_agent_handler(runtime, authority))
+    server = ThreadingHTTPServer(
+        (host, port), make_agent_handler(runtime, authority, agent_manager=agent_manager)
+    )
     return server, server.server_address[1]

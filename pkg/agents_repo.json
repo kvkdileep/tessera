@@ -1,0 +1,71 @@
+{
+  "repo": "tessera-agent-hub",
+  "agents": [
+    {
+      "name": "storage-guardian-agent",
+      "version": "1.0.0",
+      "kind": "subagent",
+      "description": "Monitors NVMe/SDHCI/VFS health and enforces rootfs integrity",
+      "depends": [],
+      "requested_caps": ["disk.inspect", "sys.inspect"],
+      "exposed_apis": [
+        "POST /v1/agent/job [intent:storage_status]",
+        "MCP:tessera_agent_query"
+      ],
+      "payload": "kernel/vfs_cap.tes"
+    },
+    {
+      "name": "net-sec-agent",
+      "version": "1.0.0",
+      "kind": "subagent",
+      "description": "Zero-alloc NIC monitor and automated network lockdown responder",
+      "depends": ["storage-guardian-agent"],
+      "requested_caps": ["net.status", "net.policy"],
+      "exposed_apis": [
+        "POST /v1/agent/job [intent:net_status]",
+        "POST /v1/agent/job [intent:net_lockdown]"
+      ],
+      "payload": "net/mini_http.tes"
+    },
+    {
+      "name": "bbmc-agent",
+      "version": "1.0.0",
+      "kind": "subagent",
+      "description": "OCP DC-SCM BBMC telemetry, PLDM sensors, and Redfish power control",
+      "depends": ["net-sec-agent"],
+      "requested_caps": ["ocp.mctp", "ocp.pldm", "ocp.redfish"],
+      "exposed_apis": [
+        "POST /v1/agent/job [intent:ocp_bbmc]",
+        "POST /v1/agents/connect"
+      ],
+      "payload": "ocp/pldm.tes"
+    },
+    {
+      "name": "hpm-fpga-agent",
+      "version": "1.0.0",
+      "kind": "subagent",
+      "description": "HPM FPGA/CPLD LTPI link monitor and power-rail validator",
+      "depends": [],
+      "requested_caps": ["ocp.fpga", "ocp.ltpi", "ocp.i3c"],
+      "exposed_apis": [
+        "POST /v1/agent/job [intent:ocp_hpm_fpga]"
+      ],
+      "payload": "drivers/hpm_fpga_ltpi.tes"
+    },
+    {
+      "name": "ci-coder-plugin",
+      "version": "1.0.0",
+      "kind": "plugin",
+      "description": "Connects external coding agents via MCP & TesseraKit driver build APIs",
+      "depends": ["storage-guardian-agent"],
+      "requested_caps": ["drv.list", "drv.build", "telemetry.analyze"],
+      "exposed_apis": [
+        "MCP:tessera_check",
+        "MCP:tessera_build",
+        "MCP:tessera_sim",
+        "POST /v1/agent/job [intent:build_sim]"
+      ],
+      "payload": "os_agent/mcp.py"
+    }
+  ]
+}

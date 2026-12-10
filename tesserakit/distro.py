@@ -8,8 +8,18 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from init.manager import ServiceSupervisor
+from tesserakit.agent_mgr import AgentManager
 from tesserakit.packager import package_target_image
 from tesserakit.pkg_mgr import PackageManager
+
+
+DEFAULT_DISTRO_AGENTS: Dict[str, List[str]] = {
+    "bare": ["storage-guardian-agent"],
+    "rtos": ["net-sec-agent"],
+    "mobile": ["net-sec-agent"],
+    "laptop": ["net-sec-agent", "ci-coder-plugin"],
+    "server": ["bbmc-agent", "hpm-fpga-agent", "ci-coder-plugin"],
+}
 
 
 DEFAULT_DISTRO_PACKAGES: Dict[str, List[str]] = {
@@ -45,6 +55,11 @@ def build_distro_image(
     selected = packages if packages is not None else DEFAULT_DISTRO_PACKAGES.get(pkg_rep.profile, ["tessera-coreutils"])
     install_results = [pm.install(p) for p in selected]
 
+    agents_dir = rootfs_dir / "var" / "lib" / "tessera" / "agents"
+    am = AgentManager(root_dir / "pkg" / "agents_repo.json", state_dir=agents_dir, root_dir=root_dir)
+    default_agents = DEFAULT_DISTRO_AGENTS.get(pkg_rep.profile, ["storage-guardian-agent"])
+    agent_results = [am.install_agent(a) for a in default_agents]
+
     img_sha = hashlib.sha256(Path(pkg_rep.raw_img_path).read_bytes()).hexdigest()
     ota_state = {
         "schema": "tessera.ota.v1",
@@ -60,7 +75,7 @@ def build_distro_image(
     ota_path.write_text(json.dumps(ota_state, indent=2), encoding="utf-8")
 
     return {
-        "ok": pkg_rep.ok and all(bool(r["ok"]) for r in install_results),
+        "ok": pkg_rep.ok and all(bool(r["ok"]) for r in install_results) and all(bool(r["ok"]) for r in agent_results),
         "distro_version": "1.0.0",
         "image": pkg_rep.image_name,
         "profile": pkg_rep.profile,
@@ -73,6 +88,7 @@ def build_distro_image(
         "init_boot_order": boot_order,
         "services": sup.summary(),
         "packages": pm.list_installed(),
+        "agents": am.list_installed(),
         "ota": ota_state,
         "package_report": pkg_rep.to_dict(),
     }
