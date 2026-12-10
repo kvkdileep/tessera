@@ -35,3 +35,4 @@ python3 tessera_cli.py flash-rpi images/rpi5_os.image.json --out build/rpi5
 ```
 
 For full Raspberry Pi build & flashing instructions, see [README_RASPBERRY_PI.md](README_RASPBERRY_PI.md).
+For commit-by-commit changes and push history, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
