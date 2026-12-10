@@ -1,5 +1,5 @@
 module core_scheduler
-profiles [bare, rtos, mobile, laptop]
+profiles [bare, rtos, mobile, laptop, server]
 
 struct TaskSlot {
     id: u32,
@@ -9,7 +9,7 @@ struct TaskSlot {
 
 @pre(current_prio <= 255)
 fn select_next_priority(current_prio: u32, runnable_prio: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 150) {
-    if runnable_prio > current_prio {
+    if runnable_prio> current_prio {
         return runnable_prio
     }
     return current_prio

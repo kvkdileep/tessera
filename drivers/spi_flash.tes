@@ -1,0 +1,21 @@
+module spi_flash
+profiles [bare, rtos, mobile]
+
+cap_decl spi_mmio: MMIO(spi0)
+
+struct SpiTransfer {
+    addr: u32,
+    len_bytes: u32,
+    done: bool,
+}
+
+@pre(len_bytes <= 256)
+fn spi_read_page(spi: cap<MMIO(spi0)>, addr: u32, len_bytes: u32) -> u32 effect(no_alloc, no_panic, wcet <= 450) {
+    spi.write_reg(0x08, addr)
+    spi.write_reg(0x0c, len_bytes)
+    let status: u32 = spi.read_reg(0x00)
+    if (status &0x01) != 0 {
+        return len_bytes
+    }
+    return 0
+}

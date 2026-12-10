@@ -1,0 +1,17 @@
+module fb_text_console
+profiles [mobile, laptop, server]
+
+cap_decl fb_mmio: MMIO(fb0)
+
+struct SearchPromptBar {
+    cursor_col: u32,
+    prompt_len: u32,
+    active: bool,
+}
+
+@pre(glyph <= 255)
+fn console_draw_glyph(fb: cap<MMIO(fb0)>, col: u32, glyph: u32) -> u32 effect(no_alloc, no_panic, wcet <= 140) {
+    fb.write_reg(0x04, col)
+    fb.write_reg(0x08, glyph)
+    return col + 1
+}

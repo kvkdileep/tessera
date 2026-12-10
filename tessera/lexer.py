@@ -124,7 +124,7 @@ def tokenize(source: str, filename: str = "<input>") -> List[Token]:
             continue
 
         two = source[i : i + 2]
-        if two in ("->", "<=", ">=", "==", "!=", "&&", "||"):
+        if two in ("->", "<=", ">=", "==", "!=", "&&", "||", "<<", ">>"):
             tokens.append(
                 Token("SYMBOL", two, Span(filename, line, col, line, col + 2))
             )
@@ -167,7 +167,7 @@ def tokenize(source: str, filename: str = "<input>") -> List[Token]:
             )
             continue
 
-        if ch in "{}()[],:;.<>=+-*/&!":
+        if ch in "{}()[],:;.<>=+-*/&!|^~%":
             tokens.append(
                 Token("SYMBOL", ch, Span(filename, line, col, line, col + 1))
             )

@@ -8,7 +8,8 @@
     "max_irq_ns": 5000
   },
   "modules": [
-    "kernel/core_scheduler.tes"
+    "kernel/core_scheduler.tes",
+    "kernel/os_agent.tes"
   ],
   "drivers": [
     {
@@ -24,6 +25,48 @@
       "caps": ["MMIO(\"clint0\")", "IRQ(\"timer0\")"],
       "estimated_flash_kb": 12,
       "estimated_ram_kb": 4
+    },
+    {
+      "name": "gpio-io",
+      "source": "drivers/gpio_pinmux.tes",
+      "caps": ["MMIO(\"gpio0\")", "IRQ(\"gpio0_irq\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "nvme-root",
+      "source": "drivers/nvme_blk.tes",
+      "caps": ["MMIO(\"nvme0\")", "IRQ(\"nvme0_cq\")"],
+      "estimated_flash_kb": 24,
+      "estimated_ram_kb": 32
+    },
+    {
+      "name": "virtio-net",
+      "source": "drivers/nic_virtio_eth.tes",
+      "caps": ["MMIO(\"net0\")", "IRQ(\"net0_rx\")"],
+      "estimated_flash_kb": 20,
+      "estimated_ram_kb": 32
+    },
+    {
+      "name": "pcie-bus",
+      "source": "drivers/pcie_ecam.tes",
+      "caps": ["MMIO(\"pcie0\")", "IRQ(\"pcie0_inta\")"],
+      "estimated_flash_kb": 14,
+      "estimated_ram_kb": 16
+    },
+    {
+      "name": "pmu-acpi",
+      "source": "drivers/power_pmu.tes",
+      "caps": ["MMIO(\"pmu0\")", "IRQ(\"pmu0_wake\")"],
+      "estimated_flash_kb": 10,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "agent-search-fb",
+      "source": "drivers/fb_text_console.tes",
+      "caps": ["MMIO(\"fb0\")", "IRQ(\"fb0_vsync\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 128
     }
   ],
   "verify": ["cap_audit", "wcet"]

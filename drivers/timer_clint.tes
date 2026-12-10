@@ -1,5 +1,5 @@
 module timer_clint
-profiles [bare, rtos, mobile, laptop]
+profiles [bare, rtos, mobile, laptop, server]
 
 cap_decl timer_mmio: MMIO(clint0)
 

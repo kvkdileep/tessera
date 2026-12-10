@@ -1,0 +1,16 @@
+module pcie_ecam
+profiles [laptop, server]
+
+cap_decl pcie_mmio: MMIO(pcie0)
+
+struct PciDeviceId {
+    vendor: u16,
+    device: u16,
+    bus: u8,
+}
+
+@pre(bus <= 255)
+fn pcie_read_vendor(pcie: cap<MMIO(pcie0)>, bus: u32, dev: u32) -> u32 effect(no_alloc, no_panic, wcet <= 180) {
+    let offset: u32 = (bus << 20) +(dev << 15)
+    return pcie.read_reg(offset)
+}

@@ -1,14 +1,15 @@
 {
   "name": "iot-sensor-rtos",
   "profile": "rtos",
-  "board": "boards/riscv32_virt.board.json",
+  "board": "boards/esp32c6_iot.board.json",
   "budgets": {
     "max_flash_kb": 128,
     "max_ram_kb": 32,
     "max_irq_ns": 800
   },
   "modules": [
-    "kernel/core_scheduler.tes"
+    "kernel/core_scheduler.tes",
+    "kernel/os_agent.tes"
   ],
   "drivers": [
     {
@@ -24,6 +25,48 @@
       "caps": ["MMIO(\"clint0\")", "IRQ(\"timer0\")"],
       "estimated_flash_kb": 4,
       "estimated_ram_kb": 1
+    },
+    {
+      "name": "gpio-io",
+      "source": "drivers/gpio_pinmux.tes",
+      "caps": ["MMIO(\"gpio0\")", "IRQ(\"gpio0_irq\")"],
+      "estimated_flash_kb": 4,
+      "estimated_ram_kb": 1
+    },
+    {
+      "name": "spi-nor",
+      "source": "drivers/spi_flash.tes",
+      "caps": ["MMIO(\"spi0\")", "IRQ(\"spi0_done\")"],
+      "estimated_flash_kb": 6,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "i2c-sensors",
+      "source": "drivers/i2c_sensor_bus.tes",
+      "caps": ["MMIO(\"i2c0\")", "IRQ(\"i2c0_irq\")"],
+      "estimated_flash_kb": 6,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "sys-watchdog",
+      "source": "drivers/watchdog_wdt.tes",
+      "caps": ["MMIO(\"wdt0\")", "IRQ(\"wdt0_bark\")"],
+      "estimated_flash_kb": 2,
+      "estimated_ram_kb": 1
+    },
+    {
+      "name": "pmu-sleep",
+      "source": "drivers/power_pmu.tes",
+      "caps": ["MMIO(\"pmu0\")", "IRQ(\"pmu0_wake\")"],
+      "estimated_flash_kb": 4,
+      "estimated_ram_kb": 1
+    },
+    {
+      "name": "iot-net",
+      "source": "drivers/nic_virtio_eth.tes",
+      "caps": ["MMIO(\"net0\")", "IRQ(\"net0_rx\")"],
+      "estimated_flash_kb": 10,
+      "estimated_ram_kb": 4
     }
   ],
   "verify": ["cap_audit", "wcet"]

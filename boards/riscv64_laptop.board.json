@@ -7,11 +7,23 @@
   "mmio_regions": {
     "uart0": { "base": "0x10000000", "size": "0x100" },
     "clint0": { "base": "0x02000000", "size": "0x10000" },
-    "nvme0": { "base": "0x40000000", "size": "0x4000" }
+    "gpio0": { "base": "0x10060000", "size": "0x1000" },
+    "nvme0": { "base": "0x40000000", "size": "0x4000" },
+    "net0": { "base": "0x40010000", "size": "0x4000" },
+    "pcie0": { "base": "0x30000000", "size": "0x10000000" },
+    "pmu0": { "base": "0x100000", "size": "0x1000" },
+    "wdt0": { "base": "0x10070000", "size": "0x1000" },
+    "fb0": { "base": "0x50000000", "size": "0x800000" }
   },
   "irqs": {
     "uart0_rx": 10,
     "timer0": 7,
-    "nvme0_cq": 32
+    "gpio0_irq": 11,
+    "nvme0_cq": 32,
+    "net0_rx": 33,
+    "pcie0_inta": 34,
+    "pmu0_wake": 35,
+    "wdt0_bark": 36,
+    "fb0_vsync": 37
   }
 }

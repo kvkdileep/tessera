@@ -1,0 +1,19 @@
+module power_pmu
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl pmu_mmio: MMIO(pmu0)
+
+struct PowerState {
+    domain_id: u32,
+    freq_mhz: u32,
+    low_power: bool,
+}
+
+@pre(domain_id <= 15)
+fn pmu_set_domain_state(pmu: cap<MMIO(pmu0)>, domain_id: u32, mode: u32) -> u32 effect(no_alloc, no_panic, wcet <= 220) {
+    trusted_hw @invariant(voltage_domain_safe) {
+        pmu.write_reg(0x04, domain_id)
+        pmu.write_reg(0x08, mode)
+    }
+    return pmu.read_reg(0x00)
+}

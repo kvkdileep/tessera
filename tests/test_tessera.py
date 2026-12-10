@@ -1,21 +1,27 @@
-"""Comprehensive sanity test suite for Tessera language, TesseraKit, and telemetry."""
+"""Comprehensive sanity test suite for Tessera language, drivers, TesseraKit, OS Agent, and telemetry."""
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import subprocess
 import tempfile
 import unittest
+from email.message import Message
 from pathlib import Path
+from typing import Dict, Optional, Tuple
 
+from os_agent.auth import AgentSession, TokenAuthority
+from os_agent.runtime import OSAgentRuntime
+from os_agent.server import make_agent_handler
 from telemetry.analyzer import analyze_friction
 from telemetry.collector import FrictionEvent, append_event, load_events
 from tessera.checker import check_module
 from tessera.codegen_c import generate_c
 from tessera.formatter import format_module
 from tessera.parser import parse_source
-from tesserakit.builder import build_image, simulate_image
+from tesserakit.builder import simulate_image
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_image
 
@@ -24,16 +30,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class TesseraLanguageSanityTests(unittest.TestCase):
-    def test_starter_modules_verify_and_format_idempotently(self) -> None:
-        files = [
-            ROOT / "drivers" / "uart_16550.tes",
-            ROOT / "drivers" / "timer_clint.tes",
-            ROOT / "kernel" / "core_scheduler.tes",
-        ]
-        for path in files:
+    def test_all_drivers_and_kernel_modules_verify_and_format_idempotently(self) -> None:
+        tes_files = sorted((ROOT / "drivers").glob("*.tes")) + sorted(
+            (ROOT / "kernel").glob("*.tes")
+        )
+        self.assertGreaterEqual(len(tes_files), 13)
+        for path in tes_files:
             src = path.read_text(encoding="utf-8")
             mod = parse_source(src, filename=str(path))
-            for profile in ("bare", "rtos", "mobile", "laptop"):
+            for profile in mod.profiles:
                 res = check_module(mod, target_profile=profile)
                 self.assertTrue(
                     res.ok,
@@ -102,11 +107,11 @@ fn sneaky_write(undeclared: cap<MMIO(spi0)>) {
         res = check_module(mod, target_profile="rtos")
         self.assertFalse(res.ok)
         codes = {d.code for d in res.diagnostics}
-        self.assertIn("E2001", codes)  # undeclared cap_decl
-        self.assertIn("E2002", codes)  # ambient uart.write_reg without cap param
-        self.assertIn("E4001", codes)  # trusted_hw without @invariant
+        self.assertIn("E2001", codes)
+        self.assertIn("E2002", codes)
+        self.assertIn("E4001", codes)
 
-    def test_codegen_compiles_and_executes_with_clang(self) -> None:
+    def test_codegen_compiles_and_executes_kernel_and_os_agent_with_clang(self) -> None:
         clang = shutil.which("clang")
         self.assertIsNotNone(clang, "clang must be available for C99 backend sanity test")
 
@@ -116,16 +121,21 @@ fn sneaky_write(undeclared: cap<MMIO(spi0)>) {
         timer_mod = parse_source(
             (ROOT / "drivers" / "timer_clint.tes").read_text(encoding="utf-8")
         )
+        agent_mod = parse_source(
+            (ROOT / "kernel" / "os_agent.tes").read_text(encoding="utf-8")
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             sched_c = tmp_path / "sched.c"
             timer_c = tmp_path / "timer.c"
+            agent_c = tmp_path / "os_agent.c"
             harness_c = tmp_path / "main.c"
             bin_out = tmp_path / "sanity_bin"
 
-            sched_c.write_text(generate_c(sched_mod, profile="rtos"), encoding="utf-8")
-            timer_c.write_text(generate_c(timer_mod, profile="rtos"), encoding="utf-8")
+            sched_c.write_text(generate_c(sched_mod, profile="server"), encoding="utf-8")
+            timer_c.write_text(generate_c(timer_mod, profile="server"), encoding="utf-8")
+            agent_c.write_text(generate_c(agent_mod, profile="server"), encoding="utf-8")
             harness_c.write_text(
                 """
 #include <stdint.h>
@@ -139,15 +149,24 @@ typedef struct {
 
 uint32_t select_next_priority(uint32_t current_prio, uint32_t runnable_prio);
 uint64_t handle_timer_irq(tess_cap_t clint, uint64_t ticks);
+uint64_t authenticate_peer(tess_cap_t auth, uint64_t token_hash, uint64_t requested_caps);
+uint32_t authorize_agent_job(tess_cap_t bus, uint64_t session_caps, uint64_t req_cap_mask);
 
 int main(void) {
     assert(select_next_priority(10, 42) == 42);
     assert(select_next_priority(50, 20) == 50);
-    /* @pre(current_prio <= 255) rejects invalid input */
     assert(select_next_priority(300, 10) == 0);
 
     tess_cap_t clint = {0x02000000u, 0x10000u, 7u};
     assert(handle_timer_irq(clint, 99) == 99);
+
+    tess_cap_t auth = {0x1000u, 0x100u, 0u};
+    tess_cap_t bus = {0x2000u, 0x100u, 0u};
+    assert(authenticate_peer(auth, 0, 0x0f) == 0);
+    uint64_t granted = authenticate_peer(auth, 0xdeadbeefULL, 0x03);
+    assert(granted == 0x03);
+    assert(authorize_agent_job(bus, granted, 0x01) == 1);
+    assert(authorize_agent_job(bus, granted, 0x08) == 0);
     return 0;
 }
 """,
@@ -162,6 +181,7 @@ int main(void) {
                     "-Werror",
                     str(sched_c),
                     str(timer_c),
+                    str(agent_c),
                     str(harness_c),
                     "-o",
                     str(bin_out),
@@ -176,15 +196,22 @@ int main(void) {
 
 
 class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
-    def test_rtos_and_laptop_images_build_and_simulate(self) -> None:
+    def test_all_form_factor_images_build_and_simulate(self) -> None:
+        all_images = [
+            "firmware_bare.image.json",
+            "iot_rtos.image.json",
+            "mobile_os.image.json",
+            "laptop_os.image.json",
+            "server_os.image.json",
+        ]
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
-            for img_name in ("iot_rtos.image.json", "laptop_os.image.json"):
+            for img_name in all_images:
                 sim = simulate_image(
                     ROOT / "images" / img_name, root_dir=ROOT, out_dir=out_dir / img_name
                 )
                 self.assertTrue(sim["ok"], f"{img_name} sim failed: {sim}")
-                self.assertTrue(sim["build"]["clang_compiled"])
+                self.assertTrue(sim["build"]["clang_compiled"], f"{img_name} clang compile failed")
                 self.assertTrue(sim["boot_checks"]["cap_audit_passed"])
 
     def test_hardware_irq_conflict_caught_at_graph_time(self) -> None:
@@ -229,8 +256,8 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
                     source=base.drivers[0].source,
                     caps=base.drivers[0].caps + ['MMIO("spi0")'],
                 ),
-                base.drivers[1],
-            ],
+            ]
+            + base.drivers[1:],
         )
         delta = diff_capabilities(base, escalated)
         self.assertTrue(delta["privilege_escalated"])
@@ -259,16 +286,164 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
             self.assertFalse(by_code["E3002"]["requires_human_tcb_signoff"])
             self.assertTrue(by_code["E3002"]["auto_merge_eligible"])
 
-    def test_cli_json_diagnostics_and_sim(self) -> None:
+    def test_cli_json_diagnostics_and_boot_query(self) -> None:
         proc = subprocess.run(
-            ["python3", str(ROOT / "tessera_cli.py"), "check", "--diag=json", str(ROOT / "drivers" / "uart_16550.tes")],
+            [
+                "python3",
+                str(ROOT / "tessera_cli.py"),
+                "check",
+                "--diag=json",
+                str(ROOT / "drivers" / "uart_16550.tes"),
+            ],
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        payload = json.loads(proc.stdout)
-        self.assertTrue(payload["ok"])
+        self.assertTrue(json.loads(proc.stdout)["ok"])
+
+        boot_proc = subprocess.run(
+            [
+                "python3",
+                str(ROOT / "tessera_cli.py"),
+                "boot",
+                str(ROOT / "images" / "laptop_os.image.json"),
+                "--root",
+                str(ROOT),
+                "--query",
+                "list all drivers and irq allocations",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(boot_proc.returncode, 0, boot_proc.stderr)
+        receipt = json.loads(boot_proc.stdout)
+        self.assertTrue(receipt["ok"])
+        self.assertEqual(receipt["intent"], "list_drivers")
+        self.assertEqual(len(receipt["data"]["drivers"]), 8)
+
+
+class OSAgentSearchAndA2ATests(unittest.TestCase):
+    def test_local_search_terminal_and_token_capability_enforcement(self) -> None:
+        runtime = OSAgentRuntime(ROOT / "images" / "server_os.image.json", root_dir=ROOT)
+        op = runtime.local_operator_session()
+
+        r1 = runtime.execute_query(op, "check system health")
+        self.assertTrue(r1.ok)
+        self.assertEqual(r1.intent, "system_health")
+
+        r2 = runtime.execute_query(op, "inspect nvme storage")
+        self.assertTrue(r2.ok)
+        self.assertIn("nvme-raid", r2.data["storage_drivers"])
+
+        r3 = runtime.execute_query(op, "set power save mode")
+        self.assertTrue(r3.ok)
+        self.assertEqual(runtime.power_mode, "low_power")
+
+        # Unauthenticated session must be denied
+        unauth = AgentSession(peer_id="rogue", caps=frozenset({"*"}), authenticated=False)
+        r_unauth = runtime.execute_query(unauth, "check system health")
+        self.assertFalse(r_unauth.ok)
+        self.assertEqual(r_unauth.error_code, "AUTH_REQUIRED")
+
+        # Scoped external agent token
+        authority = TokenAuthority(secret=b"unit-test-secret")
+        tok = authority.mint("ci-observer", ["sys.inspect", "drv.list"])
+        session = authority.verify(tok)
+        self.assertIsNotNone(session)
+        assert session is not None
+
+        self.assertTrue(runtime.execute_query(session, "list drivers").ok)
+        denied = runtime.execute_query(session, "lockdown network")
+        self.assertFalse(denied.ok)
+        self.assertEqual(denied.error_code, "AUTH_CAP_DENIED")
+
+        # Tampered or expired tokens are rejected
+        self.assertIsNone(authority.verify(tok[:-4] + "0000"))
+        expired = authority.mint("old-bot", ["sys.inspect"], ttl_seconds=-10)
+        self.assertIsNone(authority.verify(expired))
+
+    def _invoke_handler(
+        self,
+        handler_cls,
+        method: str,
+        path: str,
+        body: Optional[Dict[str, object]] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ) -> Tuple[int, Dict[str, object]]:
+        payload = json.dumps(body).encode("utf-8") if body is not None else b""
+        hdrs = Message()
+        if body is not None:
+            hdrs["Content-Type"] = "application/json"
+            hdrs["Content-Length"] = str(len(payload))
+        for k, v in (headers or {}).items():
+            hdrs[k] = v
+
+        captured: Dict[str, object] = {}
+        out_buf = io.BytesIO()
+        handler = handler_cls.__new__(handler_cls)
+        handler.path = path
+        handler.headers = hdrs
+        handler.rfile = io.BytesIO(payload)
+        handler.wfile = out_buf
+        handler.send_response = lambda code: captured.__setitem__("status", code)
+        handler.send_header = lambda k, v: None
+        handler.end_headers = lambda: None
+        getattr(handler, f"do_{method}")()
+        return int(captured["status"]), json.loads(out_buf.getvalue().decode("utf-8"))
+
+    def test_a2a_http_gateway_authentication_and_job_execution(self) -> None:
+        runtime = OSAgentRuntime(ROOT / "images" / "laptop_os.image.json", root_dir=ROOT)
+        authority = TokenAuthority(secret=b"http-test-secret")
+        token = authority.mint("fleet-agent", ["sys.inspect", "drv.list", "net.status"])
+        handler_cls = make_agent_handler(runtime, authority)
+
+        # 1. Authenticate token
+        status, auth_body = self._invoke_handler(
+            handler_cls, "POST", "/v1/agent/auth", body={"token": token}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(auth_body["peer_id"], "fleet-agent")
+
+        # 2. Unauthenticated job rejected with 401
+        status, _ = self._invoke_handler(
+            handler_cls, "POST", "/v1/agent/job", body={"query": "network status"}
+        )
+        self.assertEqual(status, 401)
+
+        # 3. Dispatch allowed job -> 200
+        status, job_body = self._invoke_handler(
+            handler_cls,
+            "POST",
+            "/v1/agent/job",
+            body={"query": "network status"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(job_body["ok"])
+        self.assertEqual(job_body["intent"], "net_status")
+
+        # 4. Dispatch job exceeding token capabilities -> 403
+        status, denied_body = self._invoke_handler(
+            handler_cls,
+            "POST",
+            "/v1/agent/job",
+            body={"query": "lockdown network"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(denied_body["error_code"], "AUTH_CAP_DENIED")
+
+        # 5. Fetch audited job history -> 200
+        status, history_body = self._invoke_handler(
+            handler_cls,
+            "GET",
+            "/v1/agent/jobs",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(history_body["jobs"]), 2)
 
 
 if __name__ == "__main__":

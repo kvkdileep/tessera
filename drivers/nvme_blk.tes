@@ -1,0 +1,21 @@
+module nvme_blk
+profiles [laptop, server]
+
+cap_decl nvme_mmio: MMIO(nvme0)
+
+struct NvmeQueue {
+    qid: u16,
+    depth: u16,
+    tail: u32,
+}
+
+@pre(queue_depth <= 64)
+fn nvme_submit_read(nvme: cap<MMIO(nvme0)>, lba: u64, queue_depth: u32) -> u32 effect(no_alloc, no_panic, wcet <= 500) {
+    let csts: u32 = nvme.read_reg(0x1c)
+    if (csts &0x01) == 0 {
+        return 0
+    }
+    let tail_next: u32 = (lba &63) + queue_depth
+    nvme.write_reg(0x1000, tail_next)
+    return 1
+}

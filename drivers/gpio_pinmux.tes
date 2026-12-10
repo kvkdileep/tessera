@@ -1,0 +1,23 @@
+module gpio_pinmux
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl gpio_mmio: MMIO(gpio0)
+
+struct GpioConfig {
+    pin: u32,
+    direction_out: bool,
+    pull_up: bool,
+}
+
+@pre(pin <= 63)
+fn gpio_set_output(gpio: cap<MMIO(gpio0)>, pin: u32, level: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 90) {
+    let dir_reg: u32 = gpio.read_reg(0x04)
+    let mask: u32 = 1 <<(pin &31)
+    gpio.write_reg(0x04, dir_reg | mask)
+    if level != 0 {
+        gpio.write_reg(0x08, mask)
+        return 1
+    }
+    gpio.write_reg(0x0c, mask)
+    return 0
+}

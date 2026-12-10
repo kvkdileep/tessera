@@ -1,0 +1,27 @@
+{
+  "name": "aarch64_mobile",
+  "arch": "aarch64",
+  "flash_kb": 131072,
+  "ram_kb": 8388608,
+  "emulator": "qemu",
+  "mmio_regions": {
+    "uart0": { "base": "0x09000000", "size": "0x1000" },
+    "clint0": { "base": "0x08000000", "size": "0x10000" },
+    "gpio0": { "base": "0x09030000", "size": "0x1000" },
+    "spi0": { "base": "0x09040000", "size": "0x1000" },
+    "i2c0": { "base": "0x09050000", "size": "0x1000" },
+    "pmu0": { "base": "0x09060000", "size": "0x1000" },
+    "net0": { "base": "0x0a000000", "size": "0x4000" },
+    "fb0": { "base": "0x10000000", "size": "0x800000" }
+  },
+  "irqs": {
+    "uart0_rx": 33,
+    "timer0": 30,
+    "gpio0_irq": 35,
+    "spi0_done": 36,
+    "i2c0_irq": 37,
+    "pmu0_wake": 38,
+    "net0_rx": 48,
+    "fb0_vsync": 49
+  }
+}

@@ -18,7 +18,7 @@ from tessera.ast_nodes import (
 )
 
 
-VALID_PROFILES: Set[str] = {"bare", "rtos", "mobile", "laptop"}
+VALID_PROFILES: Set[str] = {"bare", "rtos", "mobile", "laptop", "server"}
 CALL_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_\.]*)\s*\(([^()]*)\)")
 
 

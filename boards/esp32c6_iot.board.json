@@ -1,0 +1,27 @@
+{
+  "name": "esp32c6_iot",
+  "arch": "riscv32",
+  "flash_kb": 4096,
+  "ram_kb": 512,
+  "emulator": "renode",
+  "mmio_regions": {
+    "uart0": { "base": "0x60000000", "size": "0x1000" },
+    "clint0": { "base": "0x20000000", "size": "0x10000" },
+    "gpio0": { "base": "0x60091000", "size": "0x1000" },
+    "spi0": { "base": "0x60002000", "size": "0x1000" },
+    "i2c0": { "base": "0x60004000", "size": "0x1000" },
+    "wdt0": { "base": "0x6001f000", "size": "0x1000" },
+    "pmu0": { "base": "0x600b0000", "size": "0x1000" },
+    "net0": { "base": "0x600c0000", "size": "0x4000" }
+  },
+  "irqs": {
+    "uart0_rx": 10,
+    "timer0": 7,
+    "gpio0_irq": 11,
+    "spi0_done": 12,
+    "i2c0_irq": 13,
+    "wdt0_bark": 14,
+    "pmu0_wake": 15,
+    "net0_rx": 16
+  }
+}

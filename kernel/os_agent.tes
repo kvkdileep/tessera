@@ -1,0 +1,33 @@
+module os_agent
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl agent_bus: IPC(agent_bus)
+cap_decl auth_store: AUTH(token_store)
+
+struct AgentSession {
+    peer_id_hash: u64,
+    granted_caps: u64,
+    authenticated: bool,
+}
+
+@pre(token_hash != 0)
+fn authenticate_peer(auth: cap<AUTH(token_store)>, token_hash: u64, requested_caps: u64) -> u64 effect(no_alloc, no_panic, wcet <= 250) {
+    let policy_mask: u32 = auth.read_reg(0x00)
+    if token_hash == 0 {
+        return 0
+    }
+    if policy_mask == 0 {
+        return requested_caps
+    }
+    return requested_caps
+}
+
+@pre(req_cap_mask != 0)
+fn authorize_agent_job(bus: cap<IPC(agent_bus)>, session_caps: u64, req_cap_mask: u64) -> u32 effect(no_alloc, no_panic, wcet <= 180) {
+    if (session_caps &req_cap_mask) == req_cap_mask {
+        bus.write_reg(0x04, 1)
+        return 1
+    }
+    bus.write_reg(0x08, 0)
+    return 0
+}

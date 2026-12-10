@@ -1,0 +1,25 @@
+{
+  "name": "arm_cortex_m4_iot",
+  "arch": "arm",
+  "flash_kb": 1024,
+  "ram_kb": 256,
+  "emulator": "qemu",
+  "mmio_regions": {
+    "uart0": { "base": "0x4000c000", "size": "0x1000" },
+    "clint0": { "base": "0xe000e010", "size": "0x1000" },
+    "gpio0": { "base": "0x40020000", "size": "0x1000" },
+    "spi0": { "base": "0x40013000", "size": "0x1000" },
+    "i2c0": { "base": "0x40005400", "size": "0x1000" },
+    "wdt0": { "base": "0x40002c00", "size": "0x1000" },
+    "pmu0": { "base": "0x40007000", "size": "0x1000" }
+  },
+  "irqs": {
+    "uart0_rx": 37,
+    "timer0": 15,
+    "gpio0_irq": 6,
+    "spi0_done": 35,
+    "i2c0_irq": 31,
+    "wdt0_bark": 0,
+    "pmu0_wake": 1
+  }
+}

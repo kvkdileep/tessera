@@ -1,0 +1,21 @@
+module nic_virtio_eth
+profiles [rtos, mobile, laptop, server]
+
+cap_decl net_mmio: MMIO(net0)
+
+struct EthFrameDesc {
+    frame_len: u32,
+    tx_queue: u16,
+    link_up: bool,
+}
+
+@pre(frame_len <= 1518)
+fn net_tx_frame(net: cap<MMIO(net0)>, frame_len: u32, queue_id: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 350) {
+    let link: u32 = net.read_reg(0x04)
+    if (link &0x01) == 0 {
+        return 0
+    }
+    net.write_reg(0x10, queue_id)
+    net.write_reg(0x14, frame_len)
+    return frame_len
+}

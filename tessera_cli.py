@@ -1,4 +1,4 @@
-"""Unified `tess` CLI for compiler checking, formatting, building, sim, and telemetry."""
+"""Unified `tess` CLI for checking, formatting, building, sim, boot Agent terminal, and telemetry."""
 
 from __future__ import annotations
 
@@ -8,6 +8,10 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+from os_agent.auth import ALL_AGENT_CAPS, TokenAuthority
+from os_agent.runtime import OSAgentRuntime
+from os_agent.server import start_agent_server
+from os_agent.terminal import run_boot_terminal
 from telemetry.analyzer import analyze_friction
 from telemetry.collector import load_events
 from tessera.checker import check_module
@@ -21,13 +25,13 @@ from tesserakit.manifest import load_image
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="tess",
-        description="Tessera agent-native systems language, kernel builder & telemetry CLI",
+        description="Tessera agent-native systems language, kernel builder & OS Agent CLI",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_check = sub.add_parser("check", help="Type, capability, and effect check a .tes file")
     p_check.add_argument("file", type=Path)
-    p_check.add_argument("--profile", choices=["bare", "rtos", "mobile", "laptop"])
+    p_check.add_argument("--profile", choices=["bare", "rtos", "mobile", "laptop", "server"])
     p_check.add_argument("--diag", choices=["text", "json"], default="text")
 
     p_fmt = sub.add_parser("fmt", help="Format a .tes file in canonical style")
@@ -43,6 +47,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sim.add_argument("image", type=Path)
     p_sim.add_argument("--root", type=Path, default=Path("."))
     p_sim.add_argument("--out", type=Path, default=Path("build"))
+
+    p_boot = sub.add_parser("boot", help="Boot an image into the OS Agent Search Terminal")
+    p_boot.add_argument("image", type=Path)
+    p_boot.add_argument("--root", type=Path, default=Path("."))
+    p_boot.add_argument("--query", type=str, default=None, help="Run one query non-interactively")
+
+    p_serve = sub.add_parser("agent-serve", help="Start authenticated A2A OS Agent HTTP/JSON daemon")
+    p_serve.add_argument("image", type=Path)
+    p_serve.add_argument("--root", type=Path, default=Path("."))
+    p_serve.add_argument("--host", type=str, default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=7355)
+    p_serve.add_argument("--secret", type=str, default="tessera-dev-secret")
+
+    p_tok = sub.add_parser("agent-token", help="Mint a capability-scoped token for an external agent")
+    p_tok.add_argument("--peer", required=True, type=str)
+    p_tok.add_argument("--caps", required=True, type=str, help="Comma-separated capabilities")
+    p_tok.add_argument("--ttl", type=int, default=3600)
+    p_tok.add_argument("--secret", type=str, default="tessera-dev-secret")
 
     p_diff = sub.add_parser("diff-caps", help="Audit capability & budget delta between manifests")
     p_diff.add_argument("base", type=Path)
@@ -65,6 +87,29 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = simulate_image(args.image, root_dir=args.root, out_dir=args.out)
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
+    if args.cmd == "boot":
+        runtime = OSAgentRuntime(args.image, root_dir=args.root)
+        authority = TokenAuthority()
+        return run_boot_terminal(runtime, authority=authority, initial_query=args.query)
+    if args.cmd == "agent-serve":
+        runtime = OSAgentRuntime(args.image, root_dir=args.root)
+        authority = TokenAuthority(secret=args.secret.encode("utf-8"))
+        server, bound_port = start_agent_server(runtime, authority, host=args.host, port=args.port)
+        print(f"TesseraOS A2A Agent listening on http://{args.host}:{bound_port}")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.shutdown()
+        return 0
+    if args.cmd == "agent-token":
+        caps = [c.strip() for c in args.caps.split(",") if c.strip()]
+        invalid = [c for c in caps if c != "*" and c not in ALL_AGENT_CAPS]
+        if invalid:
+            print(f"Unknown capabilities: {invalid}. Valid: {sorted(ALL_AGENT_CAPS)}", file=sys.stderr)
+            return 1
+        authority = TokenAuthority(secret=args.secret.encode("utf-8"))
+        print(authority.mint(peer_id=args.peer, caps=caps, ttl_seconds=args.ttl))
+        return 0
     if args.cmd == "diff-caps":
         delta = diff_capabilities(load_image(args.base), load_image(args.candidate))
         print(json.dumps(delta, indent=2))

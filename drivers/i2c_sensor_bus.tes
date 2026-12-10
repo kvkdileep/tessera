@@ -1,0 +1,21 @@
+module i2c_sensor_bus
+profiles [bare, rtos, mobile]
+
+cap_decl i2c_mmio: MMIO(i2c0)
+
+struct I2cFrame {
+    dev_addr: u8,
+    reg_addr: u8,
+    value: u32,
+}
+
+@pre(dev_addr <= 127)
+fn i2c_read_sensor_reg(i2c: cap<MMIO(i2c0)>, dev_addr: u32, reg_addr: u32) -> u32 effect(no_alloc, no_panic, wcet <= 320) {
+    i2c.write_reg(0x04, dev_addr)
+    i2c.write_reg(0x08, reg_addr)
+    let ack: u32 = i2c.read_reg(0x10)
+    if (ack &0x02) != 0 {
+        return i2c.read_reg(0x0c)
+    }
+    return 0
+}

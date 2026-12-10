@@ -14,9 +14,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run Tessera unit & clang sanity tests
+      - name: Run Tessera unit, clang & OS Agent sanity tests
         run: python3 -m unittest discover -s tests -v
-      - name: Verify RTOS & Laptop builds
+      - name: Verify all form-factor images (Bare, RTOS, Mobile, Laptop, Server)
         run: |
+          python3 tessera_cli.py sim images/firmware_bare.image.json
           python3 tessera_cli.py sim images/iot_rtos.image.json
+          python3 tessera_cli.py sim images/mobile_os.image.json
           python3 tessera_cli.py sim images/laptop_os.image.json
+          python3 tessera_cli.py sim images/server_os.image.json
+          python3 tessera_cli.py boot images/laptop_os.image.json --query "check system health"

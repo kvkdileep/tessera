@@ -1,0 +1,16 @@
+module watchdog_wdt
+profiles [bare, rtos, laptop, server]
+
+cap_decl wdt_mmio: MMIO(wdt0)
+
+@pre(timeout_ms >= 10)
+fn wdt_arm(wdt: cap<MMIO(wdt0)>, timeout_ms: u32) effect(irq_safe, no_alloc, no_panic, wcet <= 110) {
+    trusted_hw @invariant(wdt_feed_interval_valid) {
+        wdt.write_reg(0x04, timeout_ms)
+        wdt.write_reg(0x00, 0x01)
+    }
+}
+
+fn wdt_kick(wdt: cap<MMIO(wdt0)>) effect(irq_safe, no_alloc, no_panic, wcet <= 60) {
+    wdt.write_reg(0x08, 0x5aa5)
+}
