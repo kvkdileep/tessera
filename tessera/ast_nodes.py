@@ -159,6 +159,7 @@ class StructDecl:
     name: str
     fields: List[StructField]
     span: Span
+    is_linear: bool = False
 
 
 @dataclass

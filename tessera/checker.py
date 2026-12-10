@@ -16,6 +16,7 @@ from tessera.ast_nodes import (
     Stmt,
     TrustedHwBlock,
 )
+from tessera.static_types import check_types_and_linearity
 
 
 VALID_PROFILES: Set[str] = {"bare", "rtos", "mobile", "laptop", "server"}
@@ -126,6 +127,7 @@ def check_module(
             caller_wcet=fn.effects.wcet_cycles,
         )
         tcb_blocks += tcb_count_fn
+        check_types_and_linearity(module, fn, fn_map, diagnostics)
 
     return VerificationResult(
         diagnostics=diagnostics,

@@ -89,7 +89,7 @@ class _Parser:
                 break
             if self.cur().kind == "KEYWORD" and self.cur().value == "cap_decl":
                 caps.append(self.parse_cap_decl())
-            elif self.cur().kind == "KEYWORD" and self.cur().value == "struct":
+            elif self.cur().kind == "KEYWORD" and self.cur().value in ("struct", "linear"):
                 structs.append(self.parse_struct())
             elif self.cur().kind in ("KEYWORD", "ATTR") and (
                 self.cur().value == "fn" or self.cur().kind == "ATTR"
@@ -153,7 +153,9 @@ class _Parser:
         )
 
     def parse_struct(self) -> StructDecl:
-        start = self.expect("KEYWORD", "struct")
+        linear_tok = self.match("KEYWORD", "linear")
+        struct_tok = self.expect("KEYWORD", "struct")
+        start = linear_tok or struct_tok
         name_tok = self.expect("IDENT")
         self.skip_newlines()
         self.expect("SYMBOL", "{")
@@ -190,6 +192,7 @@ class _Parser:
                 end_tok.span.end_line,
                 end_tok.span.end_col,
             ),
+            is_linear=linear_tok is not None,
         )
 
     def parse_function(self) -> FunctionDecl:

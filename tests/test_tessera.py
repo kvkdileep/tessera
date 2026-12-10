@@ -14,10 +14,12 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from os_agent.auth import AgentSession, TokenAuthority
+from os_agent.mcp import TesseraMCPServer
 from os_agent.runtime import OSAgentRuntime
 from os_agent.server import make_agent_handler
 from telemetry.analyzer import analyze_friction
 from telemetry.collector import FrictionEvent, append_event, load_events
+from telemetry.evolver import synthesize_evolution
 from tessera.checker import check_module
 from tessera.codegen_c import generate_c
 from tessera.formatter import format_module
@@ -512,6 +514,211 @@ class OSAgentSearchAndA2ATests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(len(history_body["jobs"]), 2)
+
+
+class V03MilestoneTests(unittest.TestCase):
+    def test_typed_expressions_linear_resources_and_static_pre_checks(self) -> None:
+        bad_types = """
+module bad_types
+profiles [rtos]
+
+fn broken(x: u32) -> u32 {
+    let flag: u32 = true
+    if x {
+        return missing_var
+    }
+    return flag
+}
+"""
+        res_types = check_module(parse_source(bad_types, filename="bad_types.tes"), target_profile="rtos")
+        self.assertFalse(res_types.ok)
+        codes = {d.code for d in res_types.diagnostics}
+        self.assertIn("E1010", codes)
+        self.assertIn("E1011", codes)
+
+        bad_linear = """
+module bad_linear
+profiles [rtos]
+
+linear struct DmaDesc {
+    addr: u32,
+}
+
+fn leak_and_double(d1: DmaDesc, d2: DmaDesc, cond: bool) {
+    consume(d1)
+    consume(d1)
+    if cond {
+        consume(d2)
+    }
+}
+"""
+        res_lin = check_module(parse_source(bad_linear, filename="bad_linear.tes"), target_profile="rtos")
+        self.assertFalse(res_lin.ok)
+        lin_codes = {d.code for d in res_lin.diagnostics}
+        self.assertIn("E5002", lin_codes)
+        self.assertIn("E5003", lin_codes)
+
+        bad_pre = """
+module bad_pre
+profiles [rtos]
+
+cap_decl uart_mmio: MMIO(uart0)
+
+@pre(byte <= 255)
+fn put_byte(uart: cap<MMIO(uart0)>, byte: u32) -> u32 effect(no_alloc, no_panic) {
+    uart.write_reg(0x00, byte)
+    return 1
+}
+
+fn caller(uart: cap<MMIO(uart0)>) -> u32 effect(no_alloc, no_panic) {
+    return put_byte(uart, 300)
+}
+"""
+        res_pre = check_module(parse_source(bad_pre, filename="bad_pre.tes"), target_profile="rtos")
+        self.assertFalse(res_pre.ok)
+        self.assertIn("E6001", {d.code for d in res_pre.diagnostics})
+
+        good_linear = """
+module good_linear
+profiles [rtos]
+
+linear struct DmaDesc {
+    addr: u32,
+}
+
+fn send_dma(desc: DmaDesc) effect(no_alloc, no_panic) {
+    consume(desc)
+}
+"""
+        mod_good = parse_source(good_linear, filename="good_linear.tes")
+        self.assertTrue(check_module(mod_good, target_profile="rtos").ok)
+        self.assertIn("linear struct DmaDesc", format_module(mod_good))
+
+    def test_bare_metal_runtime_links_and_executes_with_kernel(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            sched_c = tmp_path / "sched.c"
+            agent_c = tmp_path / "os_agent.c"
+            entry_c = tmp_path / "entry.c"
+            bin_out = tmp_path / "rt_bin"
+
+            sched_c.write_text(
+                generate_c(parse_source((ROOT / "kernel" / "core_scheduler.tes").read_text(encoding="utf-8")), profile="laptop"),
+                encoding="utf-8",
+            )
+            agent_c.write_text(
+                generate_c(parse_source((ROOT / "kernel" / "os_agent.tes").read_text(encoding="utf-8")), profile="laptop"),
+                encoding="utf-8",
+            )
+            entry_c.write_text("void tessera_kernel_main(void);\nint main(void) { tessera_kernel_main(); return 0; }\n", encoding="utf-8")
+
+            proc = subprocess.run(
+                [
+                    clang,
+                    "-std=c99",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    str(sched_c),
+                    str(agent_c),
+                    str(ROOT / "arch" / "common" / "tessera_runtime.c"),
+                    str(entry_c),
+                    "-o",
+                    str(bin_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            run = subprocess.run([str(bin_out)], capture_output=True, text=True, check=False)
+            self.assertEqual(run.returncode, 0)
+
+    def test_token_attenuation_revocation_audit_log_and_mcp_server(self) -> None:
+        authority = TokenAuthority(secret=b"v03-mcp-secret")
+        parent = authority.mint("lead-agent", ["sys.inspect", "drv.list", "net.status"], ttl_seconds=600)
+
+        self.assertIsNone(authority.attenuate(parent, "sub-agent", ["net.policy"]))
+
+        sub = authority.attenuate(parent, "sub-agent", ["drv.list"], ttl_seconds=120)
+        self.assertIsNotNone(sub)
+        assert sub is not None
+        sub_session = authority.verify(sub)
+        self.assertIsNotNone(sub_session)
+        assert sub_session is not None
+        self.assertEqual(sub_session.caps, frozenset({"drv.list"}))
+
+        authority.revoke_token(sub)
+        self.assertIsNone(authority.verify(sub))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audit_file = Path(tmp) / "jobs.jsonl"
+            rt = OSAgentRuntime(ROOT / "images" / "laptop_os.image.json", root_dir=ROOT, audit_log_path=audit_file)
+            rt.execute_query(rt.local_operator_session(), "list drivers")
+            self.assertTrue(audit_file.exists())
+            self.assertIn("list_drivers", audit_file.read_text(encoding="utf-8"))
+
+        mcp = TesseraMCPServer(root_dir=ROOT, authority=authority)
+        init_resp = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertEqual(init_resp["result"]["serverInfo"]["name"], "tessera-mcp")
+
+        tools_resp = mcp.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
+        self.assertIn("tessera_agent_query", tool_names)
+
+        query_resp = mcp.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "tessera_agent_query",
+                    "arguments": {
+                        "image": "images/laptop_os.image.json",
+                        "token": parent,
+                        "query": "check system health",
+                    },
+                },
+            }
+        )
+        self.assertFalse(query_resp["result"]["isError"])
+
+    def test_evolve_engine_guards_tcb_and_applies_safe_budget_tightening(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "images").mkdir()
+            img_copy = tmp_root / "images" / "laptop_os.image.json"
+            img_copy.write_text((ROOT / "images" / "laptop_os.image.json").read_text(encoding="utf-8"), encoding="utf-8")
+
+            log_path = tmp_root / "friction.jsonl"
+            append_event(log_path, FrictionEvent("agent-1", "driver", "E4001", 2, True, False, True))
+
+            rep_path = tmp_root / "build_report.json"
+            rep_path.write_text(
+                json.dumps(
+                    {
+                        "image_name": "workstation-laptop",
+                        "size": {"estimated_flash_kb": 184, "max_flash_kb": 4096},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            evo = synthesize_evolution(
+                root_dir=tmp_root,
+                friction_log=log_path,
+                build_report_path=rep_path,
+                apply_safe=True,
+                run_canary=False,
+            )
+            by_target = {p["target_file"]: p for p in evo["patches"]}
+            self.assertFalse(by_target["tessera/checker.py"]["auto_apply_allowed"])
+            self.assertTrue(by_target["tessera/checker.py"]["requires_human_tcb_signoff"])
+            self.assertTrue(by_target["images/laptop_os.image.json"]["applied"])
+            updated = json.loads(img_copy.read_text(encoding="utf-8"))
+            self.assertEqual(updated["budgets"]["max_flash_kb"], 368)
 
 
 if __name__ == "__main__":

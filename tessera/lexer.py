@@ -12,6 +12,7 @@ KEYWORDS: Set[str] = {
     "module",
     "profiles",
     "cap_decl",
+    "linear",
     "struct",
     "fn",
     "effect",

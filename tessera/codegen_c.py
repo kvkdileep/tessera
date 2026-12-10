@@ -34,6 +34,8 @@ TYPE_MAP: Dict[str, str] = {
 def _map_type(t: str) -> str:
     if t.startswith("cap<") and t.endswith(">"):
         return "tess_cap_t"
+    if t.startswith("pool<") and t.endswith(">"):
+        return "tess_pool_t"
     if t.startswith("&mut "):
         inner = _map_type(t[5:].strip())
         return f"{inner} *"
@@ -73,19 +75,60 @@ def generate_c(module: Module, profile: str = "rtos") -> str:
             "} tess_cap_t;",
             "",
         ])
+    if "tess_pool_t" in body_text:
+        header.extend([
+            "typedef struct {",
+            "    uintptr_t base;",
+            "    uint32_t capacity;",
+            "    uint32_t used;",
+            "} tess_pool_t;",
+            "",
+        ])
+    if "tess_consume(" in body_text:
+        header.extend([
+            "#define tess_consume(x) ((void)(x))",
+            "",
+        ])
     if "tess_mmio_read(" in body_text:
         header.extend([
+            "#ifdef TESSERA_REAL_MMIO",
+            "static inline void tess_io_barrier(void) {",
+            "#if defined(__aarch64__)",
+            "    __asm__ volatile(\"dsb sy\" ::: \"memory\");",
+            "#elif defined(__riscv)",
+            "    __asm__ volatile(\"fence iorw, iorw\" ::: \"memory\");",
+            "#endif",
+            "}",
+            "static inline uint32_t tess_mmio_read(tess_cap_t cap, uint32_t offset) {",
+            "    if (offset >= cap.size) { return 0; }",
+            "    tess_io_barrier();",
+            "    return *(volatile uint32_t *)(cap.base + (uintptr_t)offset);",
+            "}",
+            "#else",
             "static inline uint32_t tess_mmio_read(tess_cap_t cap, uint32_t offset) {",
             "    (void)cap; (void)offset;",
             "    return 0;",
             "}",
+            "#endif",
             "",
         ])
     if "tess_mmio_write(" in body_text:
         header.extend([
+            "#ifdef TESSERA_REAL_MMIO",
+            "static inline void tess_mmio_write(tess_cap_t cap, uint32_t offset, uint32_t val) {",
+            "    if (offset >= cap.size) { return; }",
+            "    *(volatile uint32_t *)(cap.base + (uintptr_t)offset) = val;",
+            "#if defined(__aarch64__)",
+            "    __asm__ volatile(\"dsb sy\" ::: \"memory\");",
+            "#elif defined(__riscv)",
+            "    __asm__ volatile(\"fence iorw, iorw\" ::: \"memory\");",
+            "#endif",
+            "}",
+            "#else",
             "static inline void tess_mmio_write(tess_cap_t cap, uint32_t offset, uint32_t val) {",
             "    (void)cap; (void)offset; (void)val;",
             "}",
+            "#endif",
             "",
         ])
 
@@ -124,6 +167,7 @@ def _rewrite_expr(expr: str) -> str:
         r"tess_mmio_write(\1, \2)",
         expr,
     )
+    expr = re.sub(r"\bconsume\(([^)]*)\)", r"tess_consume(\1)", expr)
     return expr
 
 

@@ -50,6 +50,7 @@ class RpiPackageReport:
     kernel_payload_bytes: int
     drivers_included: List[str]
     aarch64_objects_compiled: int
+    linked_flat_binary: bool
     size_comparison: Dict[str, object]
     flash_instructions: List[str]
     build_report: Dict[str, object]
@@ -155,19 +156,59 @@ def build_fat16_mbr_image(files: List[Tuple[str, bytes]]) -> bytes:
 
 
 def _compile_aarch64_objects(
-    image_path: Path, root_dir: Path, obj_dir: Path
-) -> Tuple[bytes, int]:
+    image_path: Path, root_dir: Path, obj_dir: Path, board_name: str, uart_base: str
+) -> Tuple[bytes, int, bool]:
     image = load_image(image_path)
     clang = shutil.which("clang")
     if not clang:
-        return b"", 0
+        return b"", 0, False
 
     obj_dir.mkdir(parents=True, exist_ok=True)
     source_paths = [root_dir / m for m in image.modules] + [
         root_dir / d.source for d in image.drivers
     ]
     bundled = bytearray(b"TESSERA_AARCH64_BUNDLE_V1\n")
+    obj_files: List[Path] = []
     compiled_count = 0
+
+    boot_s = root_dir / "arch" / "aarch64" / "boot.S"
+    if boot_s.exists():
+        boot_o = obj_dir / "boot.o"
+        p_boot = subprocess.run(
+            [clang, "--target=aarch64-none-elf", "-c", str(boot_s), "-o", str(boot_o)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if p_boot.returncode == 0 and boot_o.exists():
+            obj_files.append(boot_o)
+
+    rt_c = root_dir / "arch" / "common" / "tessera_runtime.c"
+    if rt_c.exists():
+        rt_o = obj_dir / "tessera_runtime.o"
+        p_rt = subprocess.run(
+            [
+                clang,
+                "--target=aarch64-none-elf",
+                "-ffreestanding",
+                "-Os",
+                "-DTESSERA_REAL_MMIO=1",
+                f"-DTESSERA_UART0_BASE=((uintptr_t){uart_base}ULL)",
+                "-std=c99",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-c",
+                str(rt_c),
+                "-o",
+                str(rt_o),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if p_rt.returncode == 0 and rt_o.exists():
+            obj_files.append(rt_o)
 
     for src in source_paths:
         mod = parse_source(src.read_text(encoding="utf-8"), filename=str(src))
@@ -180,6 +221,7 @@ def _compile_aarch64_objects(
                 "--target=aarch64-none-elf",
                 "-ffreestanding",
                 "-Os",
+                "-DTESSERA_REAL_MMIO=1",
                 "-std=c99",
                 "-Wall",
                 "-Wextra",
@@ -194,12 +236,36 @@ def _compile_aarch64_objects(
             check=False,
         )
         if proc.returncode == 0 and o_file.exists():
+            obj_files.append(o_file)
             obj_bytes = o_file.read_bytes()
             bundled.extend(struct.pack("<I", len(obj_bytes)))
             bundled.extend(obj_bytes)
             compiled_count += 1
 
-    return bytes(bundled), compiled_count
+    # Link flat binary if ld.lld and llvm-objcopy are installed
+    lld = shutil.which("ld.lld")
+    objcopy = shutil.which("llvm-objcopy") or shutil.which("objcopy")
+    ld_script = root_dir / "arch" / "aarch64" / ("rpi5.ld" if "2712" in board_name or "rpi5" in board_name else "rpi4.ld")
+    if lld and objcopy and ld_script.exists() and obj_files:
+        elf_out = obj_dir / "kernel.elf"
+        bin_out = obj_dir / "kernel.bin"
+        p_link = subprocess.run(
+            [lld, "-T", str(ld_script), "-o", str(elf_out)] + [str(o) for o in obj_files],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if p_link.returncode == 0 and elf_out.exists():
+            p_copy = subprocess.run(
+                [objcopy, "-O", "binary", str(elf_out), str(bin_out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if p_copy.returncode == 0 and bin_out.exists():
+                return bin_out.read_bytes(), compiled_count, True
+
+    return bytes(bundled), compiled_count, False
 
 
 def package_rpi_image(
@@ -215,8 +281,13 @@ def package_rpi_image(
     is_pi5 = "2712" in board.name or "rpi5" in board.name
     kernel_filename = "KERN2712.IMG" if is_pi5 else "KERNEL8.IMG"
 
-    payload, a64_count = _compile_aarch64_objects(
-        image_path=image_path, root_dir=root_dir, obj_dir=out_dir / "aarch64_objs"
+    uart_base = board.mmio_regions.get("uart0", {}).get("base", "0xfe201000")
+    payload, a64_count, linked_flat = _compile_aarch64_objects(
+        image_path=image_path,
+        root_dir=root_dir,
+        obj_dir=out_dir / "aarch64_objs",
+        board_name=board.name,
+        uart_base=uart_base,
     )
 
     config_txt = (
@@ -300,6 +371,7 @@ def package_rpi_image(
         kernel_payload_bytes=len(payload),
         drivers_included=[d.name for d in image.drivers],
         aarch64_objects_compiled=a64_count,
+        linked_flat_binary=linked_flat,
         size_comparison=comparison,
         flash_instructions=[
             f"1. Insert microSD card and identify disk (macOS: `diskutil list`, Linux: `lsblk`).",

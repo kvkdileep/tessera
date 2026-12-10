@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import time
 from dataclasses import asdict, dataclass
@@ -34,15 +35,28 @@ class JobReceipt:
 class OSAgentRuntime:
     """Single-prompt OS Agent that routes human or authenticated external agent jobs."""
 
-    def __init__(self, image_path: Path, root_dir: Path) -> None:
+    def __init__(
+        self,
+        image_path: Path,
+        root_dir: Path,
+        audit_log_path: Optional[Path] = None,
+    ) -> None:
         self.image_path = image_path
         self.root_dir = root_dir
+        self.audit_log_path = audit_log_path
         self.image: ImageSpec = load_image(image_path)
         self.board: BoardSpec = load_board(root_dir / self.image.board)
         self._job_counter = 0
         self.history: List[JobReceipt] = []
         self.power_mode: str = "balanced"
         self.network_isolated: bool = False
+
+    def _record_receipt(self, receipt: JobReceipt) -> None:
+        self.history.append(receipt)
+        if self.audit_log_path is not None:
+            self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.audit_log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(receipt.to_dict(), sort_keys=True) + "\n")
 
     def local_operator_session(self) -> AgentSession:
         return AgentSession(
@@ -70,7 +84,7 @@ class OSAgentRuntime:
                 duration_ms=round((time.monotonic() - t0) * 1000, 2),
                 error_code="AUTH_REQUIRED",
             )
-            self.history.append(receipt)
+            self._record_receipt(receipt)
             return receipt
 
         intent, req_caps, params = self._route_intent(query)
@@ -89,7 +103,7 @@ class OSAgentRuntime:
                 duration_ms=round((time.monotonic() - t0) * 1000, 2),
                 error_code="AUTH_CAP_DENIED",
             )
-            self.history.append(receipt)
+            self._record_receipt(receipt)
             return receipt
 
         ok, summary, data, err = self._dispatch(intent, params)
@@ -104,7 +118,7 @@ class OSAgentRuntime:
             duration_ms=round((time.monotonic() - t0) * 1000, 2),
             error_code=err,
         )
-        self.history.append(receipt)
+        self._record_receipt(receipt)
         return receipt
 
     def _route_intent(self, query: str) -> Tuple[str, List[str], Dict[str, str]]:

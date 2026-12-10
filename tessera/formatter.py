@@ -30,7 +30,8 @@ def format_module(module: Module) -> str:
         lines.append("")
 
     for st in module.structs:
-        lines.append(f"struct {st.name} {{")
+        prefix = "linear struct" if st.is_linear else "struct"
+        lines.append(f"{prefix} {st.name} {{")
         for field in st.fields:
             lines.append(f"    {field.name}: {field.type_expr},")
         lines.append("}")

@@ -55,6 +55,38 @@ def make_agent_handler(runtime: OSAgentRuntime, authority: TokenAuthority):
                     },
                 )
                 return
+            if self.path == "/v1/agent/attenuate":
+                auth_hdr = self.headers.get("Authorization", "")
+                parent_token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+                body = self._read_json() or {}
+                sub_peer = str(body.get("sub_peer", ""))
+                subset_caps = list(body.get("caps", []))
+                ttl = int(body.get("ttl_seconds", 900))
+                delegated = authority.attenuate(
+                    parent_token=parent_token,
+                    sub_peer=sub_peer,
+                    subset_caps=subset_caps,
+                    ttl_seconds=ttl,
+                )
+                if delegated is None:
+                    self._send_json(403, {"ok": False, "error": "ATTENUATION_DENIED"})
+                    return
+                self._send_json(200, {"ok": True, "token": delegated, "sub_peer": sub_peer})
+                return
+
+            if self.path == "/v1/agent/revoke":
+                session = self._auth_from_header()
+                if session is None:
+                    self._send_json(401, {"ok": False, "error": "AUTH_REQUIRED"})
+                    return
+                body = self._read_json() or {}
+                if "token" in body:
+                    authority.revoke_token(str(body["token"]))
+                if "peer_id" in body:
+                    authority.revoke_peer(str(body["peer_id"]))
+                self._send_json(200, {"ok": True, "revoked": True})
+                return
+
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})
 
         def do_POST(self) -> None:
@@ -87,6 +119,38 @@ def make_agent_handler(runtime: OSAgentRuntime, authority: TokenAuthority):
                 receipt = runtime.execute_query(session, str(body["query"]))
                 code = 200 if receipt.ok else (403 if receipt.error_code == "AUTH_CAP_DENIED" else 400)
                 self._send_json(code, receipt.to_dict())
+                return
+
+            if self.path == "/v1/agent/attenuate":
+                auth_hdr = self.headers.get("Authorization", "")
+                parent_token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+                body = self._read_json() or {}
+                sub_peer = str(body.get("sub_peer", ""))
+                subset_caps = list(body.get("caps", []))
+                ttl = int(body.get("ttl_seconds", 900))
+                delegated = authority.attenuate(
+                    parent_token=parent_token,
+                    sub_peer=sub_peer,
+                    subset_caps=subset_caps,
+                    ttl_seconds=ttl,
+                )
+                if delegated is None:
+                    self._send_json(403, {"ok": False, "error": "ATTENUATION_DENIED"})
+                    return
+                self._send_json(200, {"ok": True, "token": delegated, "sub_peer": sub_peer})
+                return
+
+            if self.path == "/v1/agent/revoke":
+                session = self._auth_from_header()
+                if session is None:
+                    self._send_json(401, {"ok": False, "error": "AUTH_REQUIRED"})
+                    return
+                body = self._read_json() or {}
+                if "token" in body:
+                    authority.revoke_token(str(body["token"]))
+                if "peer_id" in body:
+                    authority.revoke_peer(str(body["peer_id"]))
+                self._send_json(200, {"ok": True, "revoked": True})
                 return
 
             self._send_json(404, {"ok": False, "error": "NOT_FOUND"})

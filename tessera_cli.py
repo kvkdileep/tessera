@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import List, Optional
 
 from os_agent.auth import ALL_AGENT_CAPS, TokenAuthority
+from os_agent.mcp import TesseraMCPServer
 from os_agent.runtime import OSAgentRuntime
 from os_agent.server import start_agent_server
 from os_agent.terminal import run_boot_terminal
 from telemetry.analyzer import analyze_friction
-from telemetry.collector import load_events
+from telemetry.collector import FrictionEvent, append_event, load_events
+from telemetry.evolver import synthesize_evolution
 from tessera.checker import check_module
 from tessera.formatter import format_module
 from tessera.parser import ParseError, parse_source
@@ -35,6 +37,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_check.add_argument("file", type=Path)
     p_check.add_argument("--profile", choices=["bare", "rtos", "mobile", "laptop", "server"])
     p_check.add_argument("--diag", choices=["text", "json"], default="text")
+    p_check.add_argument("--no-telemetry", action="store_true")
 
     p_fmt = sub.add_parser("fmt", help="Format a .tes file in canonical style")
     p_fmt.add_argument("file", type=Path)
@@ -81,10 +84,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_tel = sub.add_parser("telemetry", help="Analyze agent friction JSONL telemetry")
     p_tel.add_argument("log", type=Path)
 
+    p_evolve = sub.add_parser("evolve", help="Synthesize guarded self-improvement patches from telemetry & build reports")
+    p_evolve.add_argument("--root", type=Path, default=Path("."))
+    p_evolve.add_argument("--log", type=Path, default=Path(".tessera-cache/friction.jsonl"))
+    p_evolve.add_argument("--report", type=Path, default=None)
+    p_evolve.add_argument("--apply", action="store_true", help="Apply non-TCB safe optimizations and verify canary")
+    p_evolve.add_argument("--no-canary", action="store_true")
+
+    p_mcp = sub.add_parser("mcp-serve", help="Run stdio Model Context Protocol (MCP) server for AI agents")
+    p_mcp.add_argument("--root", type=Path, default=Path("."))
+    p_mcp.add_argument("--secret", type=str, default="tessera-dev-secret")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "check":
-        return _cmd_check(args.file, args.profile, args.diag)
+        return _cmd_check(args.file, args.profile, args.diag, no_telemetry=args.no_telemetry)
     if args.cmd == "fmt":
         return _cmd_fmt(args.file, args.write)
     if args.cmd == "build":
@@ -136,14 +150,33 @@ def main(argv: Optional[List[str]] = None) -> int:
         report = analyze_friction(load_events(args.log))
         print(json.dumps(report, indent=2))
         return 0
+    if args.cmd == "evolve":
+        res = synthesize_evolution(
+            root_dir=args.root,
+            friction_log=args.log,
+            build_report_path=args.report,
+            apply_safe=args.apply,
+            run_canary=not args.no_canary,
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
+    if args.cmd == "mcp-serve":
+        authority = TokenAuthority(secret=args.secret.encode("utf-8"))
+        TesseraMCPServer(root_dir=args.root, authority=authority).serve_stdio()
+        return 0
     return 1
 
 
-def _cmd_check(path: Path, profile: Optional[str], diag_fmt: str) -> int:
+def _cmd_check(path: Path, profile: Optional[str], diag_fmt: str, no_telemetry: bool = False) -> int:
     source = path.read_text(encoding="utf-8")
     try:
         mod = parse_source(source, filename=str(path))
     except ParseError as exc:
+        if not no_telemetry:
+            append_event(
+                Path(".tessera-cache/friction.jsonl"),
+                FrictionEvent("cli-agent", "check", exc.diagnostic.code, 1, False, False, False),
+            )
         if diag_fmt == "json":
             print(json.dumps({"ok": False, "diagnostics": [exc.diagnostic.to_dict()]}, indent=2))
         else:
@@ -152,6 +185,21 @@ def _cmd_check(path: Path, profile: Optional[str], diag_fmt: str) -> int:
         return 1
 
     res = check_module(mod, target_profile=profile)
+    if not no_telemetry and not res.ok:
+        for d in res.diagnostics:
+            if d.severity == "error":
+                append_event(
+                    Path(".tessera-cache/friction.jsonl"),
+                    FrictionEvent(
+                        "cli-agent",
+                        "check",
+                        d.code,
+                        1,
+                        "trusted_hw" in d.message,
+                        bool(d.fixits),
+                        False,
+                    ),
+                )
     if diag_fmt == "json":
         print(json.dumps(res.to_dict(), indent=2))
     else:
