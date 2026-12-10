@@ -1,0 +1,45 @@
+module linux_abi
+profiles [mobile, laptop, server]
+
+cap_decl posix_bus: IPC(posix_bus)
+
+struct PosixCred {
+    pid: u32,
+    uid: u32,
+    cap_mask: u64,
+}
+
+@pre(pid >= 1)
+fn sys_getpid(bus: cap<IPC(posix_bus)>, pid: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 60) {
+    bus.write_reg(0x00, pid)
+    return pid
+}
+
+@pre(count <= 4096)
+fn sys_read_fd(bus: cap<IPC(posix_bus)>, fd: u32, count: u32, cap_mask: u64) -> u32 effect(no_alloc, no_panic, wcet <= 180) {
+    if (cap_mask &0x01) == 0 {
+        return 0
+    }
+    bus.write_reg(0x04, fd)
+    bus.write_reg(0x08, count)
+    return count
+}
+
+@pre(count <= 4096)
+fn sys_write_fd(bus: cap<IPC(posix_bus)>, fd: u32, count: u32, cap_mask: u64) -> u32 effect(no_alloc, no_panic, wcet <= 180) {
+    if (cap_mask &0x02) == 0 {
+        return 0
+    }
+    bus.write_reg(0x0c, fd)
+    bus.write_reg(0x10, count)
+    return count
+}
+
+@pre(domain <= 16)
+fn sys_socket_open(bus: cap<IPC(posix_bus)>, domain: u32, cap_mask: u64) -> u32 effect(no_alloc, no_panic, wcet <= 160) {
+    if (cap_mask &0x04) == 0 {
+        return 0
+    }
+    bus.write_reg(0x14, domain)
+    return 3
+}

@@ -49,8 +49,9 @@ class TesseraLanguageSanityTests(unittest.TestCase):
             + sorted((ROOT / "kernel").glob("*.tes"))
             + sorted((ROOT / "net").glob("*.tes"))
             + sorted((ROOT / "ocp").glob("*.tes"))
+            + sorted((ROOT / "compat").glob("*.tes"))
         )
-        self.assertGreaterEqual(len(tes_files), 26)
+        self.assertGreaterEqual(len(tes_files), 27)
         for path in tes_files:
             src = path.read_text(encoding="utf-8")
             mod = parse_source(src, filename=str(path))
@@ -1229,6 +1230,75 @@ class DistroInitTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             resolve_boot_order(cyclic)
+
+
+class PosixAndCoreutilsTests(unittest.TestCase):
+    def test_v09_linux_abi_syscalls_compile_and_execute_with_clang(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            abi_c = tmp_path / "linux_abi.c"
+            abi_c.write_text(
+                generate_c(parse_source((ROOT / "compat" / "linux_abi.tes").read_text(encoding="utf-8")), profile="server"),
+                encoding="utf-8",
+            )
+            harness = tmp_path / "posix_main.c"
+            harness.write_text(
+                """
+#include <stdint.h>
+#include <assert.h>
+
+typedef struct { uintptr_t base; uint32_t size; uint32_t irq; } tess_cap_t;
+int64_t tess_posix_syscall(tess_cap_t bus, uint32_t nr, uint32_t arg0, uint32_t arg1, uint64_t cap_mask);
+
+int main(void) {
+    tess_cap_t bus = {0x3000u, 0x100u, 0u};
+    assert(tess_posix_syscall(bus, 172u, 42u, 0u, 0x07u) == 42);
+    assert(tess_posix_syscall(bus, 63u, 3u, 128u, 0x01u) == 128);
+    assert(tess_posix_syscall(bus, 64u, 1u, 64u, 0x01u) == 0); /* missing write cap */
+    assert(tess_posix_syscall(bus, 198u, 2u, 0u, 0x04u) == 3);
+    assert(tess_posix_syscall(bus, 999u, 0u, 0u, 0x07u) == -38);
+    return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            bin_out = tmp_path / "posix_bin"
+            proc = subprocess.run(
+                [clang, "-std=c99", "-Wall", "-Wextra", "-Werror", str(abi_c), str(ROOT / "arch" / "common" / "posix_bridge.c"), str(harness), "-o", str(bin_out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            run = subprocess.run([str(bin_out)], capture_output=True, text=True, check=False)
+            self.assertEqual(run.returncode, 0)
+
+    def test_v09_userland_coreutils_work_in_os_agent_terminal(self) -> None:
+        rt = OSAgentRuntime(ROOT / "images" / "laptop_os.image.json", root_dir=ROOT)
+        op = rt.local_operator_session()
+
+        r_uname = rt.execute_query(op, "uname -a")
+        self.assertTrue(r_uname.ok)
+        self.assertIn("TesseraOS", r_uname.summary)
+
+        r_ls = rt.execute_query(op, "ls drivers")
+        self.assertTrue(r_ls.ok)
+        self.assertIn("uart_16550.tes", r_ls.data["entries"])
+
+        r_ps = rt.execute_query(op, "ps")
+        self.assertTrue(r_ps.ok)
+        self.assertEqual(r_ps.data["active_services"], 5)
+
+        r_dmesg = rt.execute_query(op, "dmesg")
+        self.assertTrue(r_dmesg.ok)
+        self.assertTrue(len(r_dmesg.data["dmesg"]) >= 3)
+
+        # Path traversal outside rootfs must be rejected
+        r_esc = rt.execute_query(op, "cat ../../etc/passwd")
+        self.assertFalse(r_esc.ok)
+        self.assertEqual(r_esc.error_code, "EACCES")
 
 
 if __name__ == "__main__":

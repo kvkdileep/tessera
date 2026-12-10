@@ -9,12 +9,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from init.manager import ServiceSupervisor
 from os_agent.auth import AgentSession
 from os_agent.ocp_subagents import OCP_SUBAGENTS, OcpSubAgentCoordinator
 from telemetry.analyzer import analyze_friction
 from telemetry.collector import load_events
 from tesserakit.builder import simulate_image
 from tesserakit.manifest import BoardSpec, ImageSpec, load_board, load_image
+from userland.coreutils import parse_coreutil_req_caps, run_coreutil
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,8 @@ class OSAgentRuntime:
         self.image: ImageSpec = load_image(image_path)
         self.board: BoardSpec = load_board(root_dir / self.image.board)
         self.ocp = OcpSubAgentCoordinator(self.board, self.image)
+        self.supervisor = ServiceSupervisor(root_dir / "services")
+        self.supervisor.boot_all()
         self._job_counter = 0
         self.history: List[JobReceipt] = []
         self.power_mode: str = "balanced"
@@ -124,6 +128,10 @@ class OSAgentRuntime:
         return receipt
 
     def _route_intent(self, query: str) -> Tuple[str, List[str], Dict[str, str]]:
+        core = parse_coreutil_req_caps(query)
+        if core is not None:
+            cmd, args, caps = core
+            return (f"coreutil:{cmd}", caps, {"args": " ".join(args)})
         q = query.strip().lower()
         if not q or q in ("help", "?", "commands"):
             return ("help", ["sys.inspect"], {})
@@ -171,6 +179,18 @@ class OSAgentRuntime:
     def _dispatch(
         self, intent: str, params: Dict[str, str], session: AgentSession
     ) -> Tuple[bool, str, Dict[str, object], Optional[str]]:
+        if intent.startswith("coreutil:"):
+            cmd = intent.split(":", 1)[1]
+            args = [a for a in params.get("args", "").split(" ") if a]
+            return run_coreutil(
+                cmd=cmd,
+                args=args,
+                session=session,
+                root_dir=self.root_dir,
+                board=self.board,
+                image=self.image,
+                supervisor=self.supervisor,
+            )
         if intent in ("ocp_bbmc", "ocp_hpm_fpga", "ocp_spdm_attest", "ocp_ras"):
             return self.ocp.execute_subagent_intent(session, intent)
 
