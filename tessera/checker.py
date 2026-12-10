@@ -17,6 +17,7 @@ from tessera.ast_nodes import (
     TrustedHwBlock,
 )
 from tessera.static_types import check_types_and_linearity
+from tessera.smt_check import SmtCheckResult, verify_prove_contracts
 
 
 VALID_PROFILES: Set[str] = {"bare", "rtos", "mobile", "laptop", "server"}
@@ -30,11 +31,13 @@ class VerificationResult:
         tcb_blocks: int,
         declared_caps: List[str],
         functions_checked: int,
+        smt_results: Optional[List[SmtCheckResult]] = None,
     ) -> None:
         self.diagnostics = diagnostics
         self.tcb_blocks = tcb_blocks
         self.declared_caps = declared_caps
         self.functions_checked = functions_checked
+        self.smt_results = smt_results or []
 
     @property
     def ok(self) -> bool:
@@ -46,6 +49,7 @@ class VerificationResult:
             "functions_checked": self.functions_checked,
             "tcb_blocks": self.tcb_blocks,
             "declared_caps": self.declared_caps,
+            "smt_proofs": [s.to_dict() for s in self.smt_results],
             "diagnostics": [d.to_dict() for d in self.diagnostics],
         }
 
@@ -81,6 +85,7 @@ def check_module(
     fn_map: Dict[str, FunctionDecl] = {fn.name: fn for fn in module.functions}
     module_caps: Set[str] = {c.resource for c in module.caps}
     tcb_blocks = 0
+    smt_results: List[SmtCheckResult] = []
 
     for fn in module.functions:
         fn_caps: Set[str] = set()
@@ -128,12 +133,14 @@ def check_module(
         )
         tcb_blocks += tcb_count_fn
         check_types_and_linearity(module, fn, fn_map, diagnostics)
+        smt_results.extend(verify_prove_contracts(fn, diagnostics))
 
     return VerificationResult(
         diagnostics=diagnostics,
         tcb_blocks=tcb_blocks,
         declared_caps=sorted(module_caps),
         functions_checked=len(module.functions),
+        smt_results=smt_results,
     )
 
 

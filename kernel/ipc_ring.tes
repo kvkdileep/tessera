@@ -1,0 +1,22 @@
+module ipc_ring
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl ipc_bus: IPC(agent_bus)
+
+linear struct IpcSlot {
+    slot_id: u32,
+    payload_len: u32,
+    cap_mask: u64,
+}
+
+@pre(ring_mask >= 1)
+fn ipc_next_index(head: u32, ring_mask: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 40) {
+    return (head + 1) &ring_mask
+}
+
+@pre(ring_mask >= 1)
+fn ipc_enqueue_slot(bus: cap<IPC(agent_bus)>, slot: IpcSlot, head: u32, ring_mask: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 180) {
+    consume(slot)
+    bus.write_reg(0x10, head)
+    return ipc_next_index(head, ring_mask)
+}

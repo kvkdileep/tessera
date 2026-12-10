@@ -12,6 +12,13 @@ extern uint32_t select_next_priority(uint32_t current_prio, uint32_t runnable_pr
 extern uint64_t authenticate_peer(tess_cap_t auth, uint64_t token_hash, uint64_t requested_caps);
 extern uint32_t authorize_agent_job(tess_cap_t bus, uint64_t session_caps, uint64_t req_cap_mask);
 
+static volatile uint64_t tess_irq_count = 0ULL;
+
+void tessera_irq_dispatch(uint64_t cause) {
+    (void)cause;
+    tess_irq_count = tess_irq_count + 1ULL;
+}
+
 #ifndef TESSERA_UART0_BASE
 #define TESSERA_UART0_BASE ((uintptr_t)0xfe201000ULL)
 #endif

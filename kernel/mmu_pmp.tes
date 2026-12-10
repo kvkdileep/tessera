@@ -1,0 +1,32 @@
+module mmu_pmp
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl pmp_cfg: SYS(pmp)
+cap_decl mmu_ttbr: SYS(mmu)
+
+struct RegionMapping {
+    region_id: u32,
+    base_addr: u64,
+    size_bytes: u64,
+    executable: bool,
+}
+
+@pre(region_id <= 15)
+fn pmp_configure_region(pmp: cap<SYS(pmp)>, region_id: u32, base_addr: u64) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 220) {
+    trusted_hw @invariant(pmp_regions_disjoint_and_aligned) {
+        pmp.write_reg(0x00, region_id)
+        let addr_lo: u32 = base_addr &0xffffffff
+        pmp.write_reg(0x04, addr_lo)
+    }
+    return pmp.read_reg(0x00)
+}
+
+@pre(asid <= 65535)
+fn mmu_map_driver_page(mmu: cap<SYS(mmu)>, asid: u32, vaddr: u64, paddr: u64) -> u32 effect(no_alloc, no_panic, wcet <= 380) {
+    trusted_hw @invariant(page_table_wx_xor_enforced) {
+        mmu.write_reg(0x00, asid)
+        mmu.write_reg(0x08, vaddr &0xffffffff)
+        mmu.write_reg(0x0c, paddr &0xffffffff)
+    }
+    return 1
+}

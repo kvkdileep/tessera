@@ -171,17 +171,18 @@ def _compile_aarch64_objects(
     obj_files: List[Path] = []
     compiled_count = 0
 
-    boot_s = root_dir / "arch" / "aarch64" / "boot.S"
-    if boot_s.exists():
-        boot_o = obj_dir / "boot.o"
-        p_boot = subprocess.run(
-            [clang, "--target=aarch64-none-elf", "-c", str(boot_s), "-o", str(boot_o)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if p_boot.returncode == 0 and boot_o.exists():
-            obj_files.append(boot_o)
+    for asm_name in ("boot.S", "vectors.S"):
+        asm_src = root_dir / "arch" / "aarch64" / asm_name
+        if asm_src.exists():
+            asm_o = obj_dir / f"{asm_src.stem}.o"
+            p_asm = subprocess.run(
+                [clang, "--target=aarch64-none-elf", "-c", str(asm_src), "-o", str(asm_o)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if p_asm.returncode == 0 and asm_o.exists():
+                obj_files.append(asm_o)
 
     rt_c = root_dir / "arch" / "common" / "tessera_runtime.c"
     if rt_c.exists():

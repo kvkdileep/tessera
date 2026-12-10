@@ -1,0 +1,31 @@
+module mini_http
+profiles [rtos, mobile, laptop, server]
+
+cap_decl net_mmio: MMIO(net0)
+
+@pre(frame_len <= 1518)
+fn net_handle_ethertype(net: cap<MMIO(net0)>, ethertype: u32, frame_len: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 220) {
+    if frame_len <14 {
+        return 0
+    }
+    if ethertype == 0x0806 {
+        net.write_reg(0x18, 1)
+        return 1
+    }
+    if ethertype == 0x0800 {
+        net.write_reg(0x18, 2)
+        return 2
+    }
+    return 0
+}
+
+@pre(content_len <= 1024)
+fn net_http_job_authorized(session_caps: u64, req_mask: u64, content_len: u32) -> u32 effect(no_alloc, no_panic, wcet <= 140) {
+    if content_len == 0 {
+        return 400
+    }
+    if (session_caps &req_mask) == req_mask {
+        return 200
+    }
+    return 403
+}

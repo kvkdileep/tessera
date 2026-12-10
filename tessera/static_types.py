@@ -120,6 +120,13 @@ def _check_expr_type(
     if isinstance(node, BoolLit):
         return "bool"
     if isinstance(node, VarRef):
+        if "." in node.name:
+            base, fld = node.name.split(".", 1)
+            if base in env:
+                base_ty = env[base]
+                if base_ty.startswith("pool<") and fld in ("capacity", "used"):
+                    return "u32"
+                return "unknown"
         if node.name not in env:
             diagnostics.append(
                 Diagnostic(

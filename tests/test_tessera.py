@@ -27,6 +27,7 @@ from tessera.parser import parse_source
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_image
+from tesserakit.qemu_runner import build_qemu_command, run_qemu_serial_expect
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
 
@@ -36,10 +37,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class TesseraLanguageSanityTests(unittest.TestCase):
     def test_all_drivers_and_kernel_modules_verify_and_format_idempotently(self) -> None:
-        tes_files = sorted((ROOT / "drivers").glob("*.tes")) + sorted(
-            (ROOT / "kernel").glob("*.tes")
+        tes_files = (
+            sorted((ROOT / "drivers").glob("*.tes"))
+            + sorted((ROOT / "kernel").glob("*.tes"))
+            + sorted((ROOT / "net").glob("*.tes"))
         )
-        self.assertGreaterEqual(len(tes_files), 13)
+        self.assertGreaterEqual(len(tes_files), 17)
         for path in tes_files:
             src = path.read_text(encoding="utf-8")
             mod = parse_source(src, filename=str(path))
@@ -719,6 +722,181 @@ fn send_dma(desc: DmaDesc) effect(no_alloc, no_panic) {
             self.assertTrue(by_target["images/laptop_os.image.json"]["applied"])
             updated = json.loads(img_copy.read_text(encoding="utf-8"))
             self.assertEqual(updated["budgets"]["max_flash_kb"], 368)
+
+
+class V04MilestoneTests(unittest.TestCase):
+    def test_v04_interrupt_vectors_and_mmu_pmp_ipc(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            vec_o = Path(tmp) / "vectors.o"
+            boot_o = Path(tmp) / "boot.o"
+            for asm, out in (
+                (ROOT / "arch" / "aarch64" / "vectors.S", vec_o),
+                (ROOT / "arch" / "aarch64" / "boot.S", boot_o),
+            ):
+                proc = subprocess.run(
+                    [clang, "--target=aarch64-none-elf", "-c", str(asm), "-o", str(out)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_v04_zero_alloc_net_pool_mini_http_and_c_bridge(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            http_c = tmp_path / "mini_http.c"
+            agent_c = tmp_path / "os_agent.c"
+            harness_c = tmp_path / "net_main.c"
+            bin_out = tmp_path / "net_bin"
+
+            http_c.write_text(
+                generate_c(parse_source((ROOT / "net" / "mini_http.tes").read_text(encoding="utf-8")), profile="rtos"),
+                encoding="utf-8",
+            )
+            agent_c.write_text(
+                generate_c(parse_source((ROOT / "kernel" / "os_agent.tes").read_text(encoding="utf-8")), profile="rtos"),
+                encoding="utf-8",
+            )
+            harness_c.write_text(
+                """
+#include <stdint.h>
+#include <assert.h>
+#include <string.h>
+
+typedef struct {
+    uintptr_t base;
+    uint32_t size;
+    uint32_t irq;
+} tess_cap_t;
+
+uint32_t tess_net_process_frame(
+    tess_cap_t net,
+    tess_cap_t bus,
+    const uint8_t *frame,
+    uint32_t frame_len,
+    uint64_t session_caps,
+    uint64_t req_mask
+);
+
+int main(void) {
+    tess_cap_t net = {0x40010000u, 0x4000u, 33u};
+    tess_cap_t bus = {0x2000u, 0x100u, 0u};
+
+    uint8_t arp_frame[32] = {0};
+    arp_frame[12] = 0x08;
+    arp_frame[13] = 0x06;
+    assert(tess_net_process_frame(net, bus, arp_frame, 32, 0x01, 0x01) == 202);
+
+    uint8_t http_frame[64] = {0};
+    http_frame[12] = 0x08;
+    http_frame[13] = 0x00;
+    const char *req = "POST /v1/agent/job HTTP/1.1";
+    memcpy(http_frame + 14, req, strlen(req));
+    uint32_t flen = (uint32_t)(14 + strlen(req));
+
+    assert(tess_net_process_frame(net, bus, http_frame, flen, 0x03, 0x01) == 200);
+    assert(tess_net_process_frame(net, bus, http_frame, flen, 0x01, 0x08) == 403);
+    return 0;
+}
+""",
+                encoding="utf-8",
+            )
+
+            proc = subprocess.run(
+                [
+                    clang,
+                    "-std=c99",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    str(http_c),
+                    str(agent_c),
+                    str(ROOT / "arch" / "common" / "net_agent_bridge.c"),
+                    str(harness_c),
+                    "-o",
+                    str(bin_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            run = subprocess.run([str(bin_out)], capture_output=True, text=True, check=False)
+            self.assertEqual(run.returncode, 0)
+
+    def test_v04_qemu_runner_command_builder_and_fallback(self) -> None:
+        cmd_a64 = build_qemu_command("aarch64", Path("kernel.elf"))
+        self.assertEqual(cmd_a64[0], "qemu-system-aarch64")
+        cmd_rv64 = build_qemu_command("riscv64", Path("kernel.elf"))
+        self.assertEqual(cmd_rv64[0], "qemu-system-riscv64")
+        res = run_qemu_serial_expect("aarch64", kernel_path=None)
+        self.assertTrue(res.ok)
+        self.assertEqual(res.mode, "virtual-hal-fallback")
+
+    def test_v04_smt_prove_contracts_and_evolve_branch_canary(self) -> None:
+        proved_src = """
+module smt_ok
+profiles [rtos]
+
+@prove((idx & 31) <= 31)
+fn mask_idx(idx: u32) -> u32 effect(irq_safe, no_alloc, no_panic) {
+    return idx & 31
+}
+"""
+        res_ok = check_module(parse_source(proved_src, filename="smt_ok.tes"), target_profile="rtos")
+        self.assertTrue(res_ok.ok)
+        self.assertEqual(res_ok.smt_results[0].status, "proved_builtin")
+        self.assertIn("(set-logic QF_BV)", res_ok.smt_results[0].smtlib2)
+
+        bad_prove = """
+module smt_bad
+profiles [rtos]
+
+@prove(false)
+fn bad_fn() -> u32 effect(no_alloc, no_panic) {
+    return 0
+}
+"""
+        res_bad = check_module(parse_source(bad_prove, filename="smt_bad.tes"), target_profile="rtos")
+        self.assertFalse(res_bad.ok)
+        self.assertIn("E6002", {d.code for d in res_bad.diagnostics})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "images").mkdir()
+            img_copy = tmp_root / "images" / "laptop_os.image.json"
+            img_copy.write_text((ROOT / "images" / "laptop_os.image.json").read_text(encoding="utf-8"), encoding="utf-8")
+
+            subprocess.run(["git", "-C", str(tmp_root), "init", "-b", "main"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tmp_root), "config", "user.name", "Tessera Test"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tmp_root), "config", "user.email", "test@tessera.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tmp_root), "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tmp_root), "commit", "-m", "base"], check=True, capture_output=True)
+
+            log_path = tmp_root / "friction.jsonl"
+            append_event(log_path, FrictionEvent("agent-1", "driver", "E3002", 1, False, True, True))
+            rep_path = tmp_root / "build_report.json"
+            rep_path.write_text(
+                json.dumps({"image_name": "workstation-laptop", "size": {"estimated_flash_kb": 184, "max_flash_kb": 4096}}),
+                encoding="utf-8",
+            )
+
+            evo = synthesize_evolution(
+                root_dir=tmp_root,
+                friction_log=log_path,
+                build_report_path=rep_path,
+                apply_safe=True,
+                run_canary=False,
+                branch_mode=True,
+            )
+            self.assertIsNotNone(evo["pr_envelope"])
+            assert evo["pr_envelope"] is not None
+            self.assertTrue(evo["pr_envelope"]["branch"].startswith("evolve/auto-"))
+            self.assertFalse(evo["pr_envelope"]["tcb_touched"])
 
 
 if __name__ == "__main__":

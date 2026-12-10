@@ -89,6 +89,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_evolve.add_argument("--log", type=Path, default=Path(".tessera-cache/friction.jsonl"))
     p_evolve.add_argument("--report", type=Path, default=None)
     p_evolve.add_argument("--apply", action="store_true", help="Apply non-TCB safe optimizations and verify canary")
+    p_evolve.add_argument("--branch", action="store_true", help="Commit safe non-TCB patches onto an evolve/* git branch")
     p_evolve.add_argument("--no-canary", action="store_true")
 
     p_mcp = sub.add_parser("mcp-serve", help="Run stdio Model Context Protocol (MCP) server for AI agents")
@@ -157,6 +158,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             build_report_path=args.report,
             apply_safe=args.apply,
             run_canary=not args.no_canary,
+            branch_mode=args.branch,
         )
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1

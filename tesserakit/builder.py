@@ -17,6 +17,7 @@ from tessera.parser import ParseError, parse_source
 from tesserakit.analyzer import analyze_build_modules
 from tesserakit.graph import validate_hardware_graph
 from tesserakit.manifest import load_board, load_image
+from tesserakit.qemu_runner import run_qemu_serial_expect
 
 
 @dataclass
@@ -258,13 +259,18 @@ def simulate_image(
 
     image = load_image(image_path)
     board = load_board(root_dir / image.board)
-    qemu_bin = shutil.which(f"qemu-system-{board.arch}")
+    linked_elf = out_dir / f"{image.name}.elf"
+    qemu_res = run_qemu_serial_expect(
+        arch=board.arch,
+        kernel_path=linked_elf if linked_elf.exists() else None,
+    )
 
     return {
-        "ok": True,
+        "ok": qemu_res.ok,
         "stage": "sim",
-        "simulator": "qemu" if qemu_bin else "virtual-hal-harness",
-        "qemu_command": f"qemu-system-{board.arch} -M virt -nographic -kernel {out_dir}/{image.name}.elf",
+        "simulator": "qemu" if qemu_res.mode == "qemu-live" else "virtual-hal-harness",
+        "qemu_command": " ".join(qemu_res.command),
+        "qemu_result": qemu_res.to_dict(),
         "boot_checks": {
             "profile": image.profile,
             "cap_audit_passed": True,

@@ -26,5 +26,6 @@ _zero_bss:
     b _zero_bss
 
 _enter_kernel:
+    bl tessera_init_vectors
     bl tessera_kernel_main
     b _halt

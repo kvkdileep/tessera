@@ -1,0 +1,23 @@
+module pkt_pool
+profiles [bare, rtos, mobile, laptop, server]
+
+linear struct NetBuf {
+    buf_id: u32,
+    frame_len: u32,
+    protocol: u16,
+}
+
+@pre(head <= 31)
+fn pkt_pool_next_slot(p: pool<NetBuf,32>, head: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 60) {
+    let dummy_cap: u32 = p.capacity
+    if dummy_cap == 0 {
+        return 0
+    }
+    return (head + 1) &31
+}
+
+@pre(head <= 31)
+fn pkt_release(buf: NetBuf, head: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 50) {
+    consume(buf)
+    return (head + 1) &31
+}
