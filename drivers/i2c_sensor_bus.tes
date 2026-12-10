@@ -1,5 +1,5 @@
 module i2c_sensor_bus
-profiles [bare, rtos, mobile]
+profiles [bare, rtos, mobile, laptop, server]
 
 cap_decl i2c_mmio: MMIO(i2c0)
 

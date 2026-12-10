@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import lzma
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,7 @@ from tessera.parser import parse_source
 from tesserakit.builder import simulate_image
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_image
+from tesserakit.rpi_flash import package_rpi_image
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -203,6 +205,8 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
             "mobile_os.image.json",
             "laptop_os.image.json",
             "server_os.image.json",
+            "rpi4_os.image.json",
+            "rpi5_os.image.json",
         ]
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
@@ -322,6 +326,27 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
         self.assertTrue(receipt["ok"])
         self.assertEqual(receipt["intent"], "list_drivers")
         self.assertEqual(len(receipt["data"]["drivers"]), 8)
+
+    def test_rpi4_and_rpi5_flashable_image_packaging_and_size_comparison(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            for img_name, min_objs in (("rpi4_os.image.json", 13), ("rpi5_os.image.json", 15)):
+                rep = package_rpi_image(
+                    ROOT / "images" / img_name, root_dir=ROOT, out_dir=tmp_path / img_name
+                )
+                self.assertTrue(rep.ok)
+                self.assertGreaterEqual(rep.aarch64_objects_compiled, min_objs)
+
+                raw = Path(rep.raw_img_path).read_bytes()
+                xz = Path(rep.xz_img_path).read_bytes()
+                self.assertEqual(raw[510:512], b"\x55\xaa")  # Valid MBR signature
+                vbr_off = 2048 * 512
+                self.assertEqual(raw[vbr_off + 54 : vbr_off + 62], b"FAT16   ")
+                self.assertEqual(lzma.decompress(xz), raw)
+
+                cmp_data = rep.size_comparison
+                self.assertFalse(cmp_data["greater_than_official_lite"])
+                self.assertFalse(cmp_data["greater_than_official_desktop"])
 
 
 class OSAgentSearchAndA2ATests(unittest.TestCase):

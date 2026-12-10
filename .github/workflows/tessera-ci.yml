@@ -23,4 +23,6 @@ jobs:
           python3 tessera_cli.py sim images/mobile_os.image.json
           python3 tessera_cli.py sim images/laptop_os.image.json
           python3 tessera_cli.py sim images/server_os.image.json
+          python3 tessera_cli.py sim images/rpi5_os.image.json
+          python3 tessera_cli.py flash-rpi images/rpi5_os.image.json
           python3 tessera_cli.py boot images/laptop_os.image.json --query "check system health"

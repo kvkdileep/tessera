@@ -1,0 +1,22 @@
+module sdhci_emmc
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl sdhci_mmio: MMIO(sdhci0)
+
+struct SdBlockRequest {
+    lba: u32,
+    block_count: u32,
+    completed: bool,
+}
+
+@pre(block_count <= 128)
+fn sdhci_read_blocks(sdhci: cap<MMIO(sdhci0)>, lba: u32, block_count: u32) -> u32 effect(no_alloc, no_panic, wcet <= 600) {
+    let present: u32 = sdhci.read_reg(0x24)
+    if (present &0x01) == 0 {
+        return 0
+    }
+    sdhci.write_reg(0x08, lba)
+    sdhci.write_reg(0x04, block_count)
+    sdhci.write_reg(0x0c, 0x11)
+    return block_count
+}

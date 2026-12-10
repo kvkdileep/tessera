@@ -1,5 +1,5 @@
 module spi_flash
-profiles [bare, rtos, mobile]
+profiles [bare, rtos, mobile, laptop, server]
 
 cap_decl spi_mmio: MMIO(spi0)
 

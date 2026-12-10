@@ -1,0 +1,108 @@
+{
+  "name": "tessera-rpi5",
+  "profile": "laptop",
+  "board": "boards/rpi5_bcm2712.board.json",
+  "budgets": {
+    "max_flash_kb": 4096,
+    "max_ram_kb": 524288,
+    "max_irq_ns": 2500
+  },
+  "modules": [
+    "kernel/core_scheduler.tes",
+    "kernel/os_agent.tes"
+  ],
+  "drivers": [
+    {
+      "name": "rpi5-uart0",
+      "source": "drivers/uart_16550.tes",
+      "caps": ["MMIO(\"uart0\")", "IRQ(\"uart0_rx\")"],
+      "estimated_flash_kb": 12,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "arm-timer",
+      "source": "drivers/timer_clint.tes",
+      "caps": ["MMIO(\"clint0\")", "IRQ(\"timer0\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "rp1-gpio",
+      "source": "drivers/gpio_pinmux.tes",
+      "caps": ["MMIO(\"gpio0\")", "IRQ(\"gpio0_irq\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "rp1-spi",
+      "source": "drivers/spi_flash.tes",
+      "caps": ["MMIO(\"spi0\")", "IRQ(\"spi0_done\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "rp1-i2c",
+      "source": "drivers/i2c_sensor_bus.tes",
+      "caps": ["MMIO(\"i2c0\")", "IRQ(\"i2c0_irq\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "bcm2712-sdhci",
+      "source": "drivers/sdhci_emmc.tes",
+      "caps": ["MMIO(\"sdhci0\")", "IRQ(\"sdhci0_irq\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 16
+    },
+    {
+      "name": "vc-mailbox",
+      "source": "drivers/rpi_mailbox.tes",
+      "caps": ["MMIO(\"mbox0\")", "IRQ(\"mbox0_irq\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "bcm2712-wdt",
+      "source": "drivers/watchdog_wdt.tes",
+      "caps": ["MMIO(\"wdt0\")", "IRQ(\"wdt0_bark\")"],
+      "estimated_flash_kb": 4,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "bcm2712-pcie",
+      "source": "drivers/pcie_ecam.tes",
+      "caps": ["MMIO(\"pcie0\")", "IRQ(\"pcie0_inta\")"],
+      "estimated_flash_kb": 14,
+      "estimated_ram_kb": 16
+    },
+    {
+      "name": "hat-nvme",
+      "source": "drivers/nvme_blk.tes",
+      "caps": ["MMIO(\"nvme0\")", "IRQ(\"nvme0_cq\")"],
+      "estimated_flash_kb": 24,
+      "estimated_ram_kb": 32
+    },
+    {
+      "name": "rp1-gem-eth",
+      "source": "drivers/nic_virtio_eth.tes",
+      "caps": ["MMIO(\"net0\")", "IRQ(\"net0_rx\")"],
+      "estimated_flash_kb": 20,
+      "estimated_ram_kb": 32
+    },
+    {
+      "name": "rpi5-pmu",
+      "source": "drivers/power_pmu.tes",
+      "caps": ["MMIO(\"pmu0\")", "IRQ(\"pmu0_wake\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "agent-search-fb",
+      "source": "drivers/fb_text_console.tes",
+      "caps": ["MMIO(\"fb0\")", "IRQ(\"fb0_vsync\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 128
+    }
+  ],
+  "verify": ["cap_audit", "wcet"]
+}

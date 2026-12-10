@@ -20,6 +20,7 @@ from tessera.parser import ParseError, parse_source
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.graph import diff_capabilities
 from tesserakit.manifest import load_image
+from tesserakit.rpi_flash import package_rpi_image
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -47,6 +48,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sim.add_argument("image", type=Path)
     p_sim.add_argument("--root", type=Path, default=Path("."))
     p_sim.add_argument("--out", type=Path, default=Path("build"))
+
+    p_rpi = sub.add_parser("flash-rpi", help="Package a flashable Raspberry Pi .img/.img.xz and compare vs Official RPi OS")
+    p_rpi.add_argument("image", type=Path)
+    p_rpi.add_argument("--root", type=Path, default=Path("."))
+    p_rpi.add_argument("--out", type=Path, default=Path("build/rpi"))
 
     p_boot = sub.add_parser("boot", help="Boot an image into the OS Agent Search Terminal")
     p_boot.add_argument("image", type=Path)
@@ -87,6 +93,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = simulate_image(args.image, root_dir=args.root, out_dir=args.out)
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
+    if args.cmd == "flash-rpi":
+        rep = package_rpi_image(args.image, root_dir=args.root, out_dir=args.out)
+        print(json.dumps(rep.to_dict(), indent=2))
+        return 0 if rep.ok else 1
     if args.cmd == "boot":
         runtime = OSAgentRuntime(args.image, root_dir=args.root)
         authority = TokenAuthority()

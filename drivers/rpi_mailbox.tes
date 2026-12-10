@@ -1,0 +1,23 @@
+module rpi_mailbox
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl mbox_mmio: MMIO(mbox0)
+
+struct MboxPropertyTag {
+    tag_id: u32,
+    buf_len: u32,
+    status: u32,
+}
+
+@pre(channel <= 15)
+fn rpi_mbox_call(mbox: cap<MMIO(mbox0)>, channel: u32, msg_phys: u32) -> u32 effect(no_alloc, no_panic, wcet <= 300) {
+    let status: u32 = mbox.read_reg(0x18)
+    if (status &0x80000000) != 0 {
+        return 0
+    }
+    trusted_hw @invariant(mbox_channel_aligned) {
+        let packet: u32 = (msg_phys &0xfffffff0) |(channel &0x0f)
+        mbox.write_reg(0x20, packet)
+    }
+    return mbox.read_reg(0x00)
+}
