@@ -29,4 +29,9 @@ python3 tessera_cli.py boot images/laptop_os.image.json
 # 4. Mint a scoped capability token & start the A2A OS Agent gateway
 python3 tessera_cli.py agent-token --peer ops-agent --caps sys.inspect,drv.list
 python3 tessera_cli.py agent-serve images/server_os.image.json --port 7355
+
+# 5. Build a flashable Raspberry Pi 4 / Pi 5 image (see README_RASPBERRY_PI.md)
+python3 tessera_cli.py flash-rpi images/rpi5_os.image.json --out build/rpi5
 ```
+
+For full Raspberry Pi build & flashing instructions, see [README_RASPBERRY_PI.md](README_RASPBERRY_PI.md).
