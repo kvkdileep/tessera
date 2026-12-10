@@ -21,6 +21,8 @@ from tessera.checker import check_module
 from tessera.formatter import format_module
 from tessera.parser import ParseError, parse_source
 from tesserakit.builder import build_image, simulate_image
+from tesserakit.distro import build_distro_image
+from tesserakit.distro_loop import run_distro_iteration_loop
 from tesserakit.fleet import build_all_targets
 from tesserakit.graph import diff_capabilities
 from tesserakit.maintainers import route_changed_files
@@ -133,6 +135,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_pkg.add_argument("target", nargs="?", default="")
     p_pkg.add_argument("--root", type=Path, default=Path("."))
     p_pkg.add_argument("--state", type=Path, default=Path(".tessera-cache/pkgdb"))
+
+    p_db = sub.add_parser("distro-build", help="Build full distribution image with init services, pkgdb, and A/B OTA slots")
+    p_db.add_argument("image", type=Path)
+    p_db.add_argument("--root", type=Path, default=Path("."))
+    p_db.add_argument("--out", type=Path, default=Path("build/distro"))
+
+    p_dl = sub.add_parser("distro-loop", help="Run iterative Linux-distro readiness verification loop")
+    p_dl.add_argument("image", type=Path)
+    p_dl.add_argument("--root", type=Path, default=Path("."))
+    p_dl.add_argument("--out", type=Path, default=Path("build/distro_loop"))
 
     args = parser.parse_args(argv)
 
@@ -262,6 +274,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             res = pm.rollback(gen)
             print(json.dumps(res, indent=2))
             return 0 if res["ok"] else 1
+    if args.cmd == "distro-build":
+        res = build_distro_image(args.image, root_dir=args.root, out_dir=args.out)
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
+    if args.cmd == "distro-loop":
+        res = run_distro_iteration_loop(args.image, root_dir=args.root, out_dir=args.out)
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
     return 1
 
 

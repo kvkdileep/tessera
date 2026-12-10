@@ -62,6 +62,13 @@
       "maintainers": ["build-infra-maintainers"],
       "tcb_critical": false,
       "required_checks": ["unittest", "evolve_canary"]
+    },
+    {
+      "name": "Distro Init, POSIX & Packages",
+      "paths": ["init/", "services/", "compat/", "userland/", "pkg/"],
+      "maintainers": ["distro-release-maintainers", "agent-runtime-maintainers"],
+      "tcb_critical": false,
+      "required_checks": ["unittest", "distro_loop"]
     }
   ]
 }

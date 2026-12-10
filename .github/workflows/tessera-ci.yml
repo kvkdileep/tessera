@@ -31,4 +31,5 @@ jobs:
           python3 tessera_cli.py sim images/rpi5_os.image.json
           python3 tessera_cli.py flash-rpi images/rpi5_os.image.json
           python3 tessera_cli.py build-all --package
+          python3 tessera_cli.py distro-loop images/server_intel_ocp.image.json
           python3 tessera_cli.py boot images/laptop_os.image.json --query "check system health"

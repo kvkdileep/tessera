@@ -28,6 +28,8 @@ from tessera.formatter import format_module
 from tessera.parser import parse_source
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.cap_pack import resolve_full_capabilities
+from tesserakit.distro import build_distro_image, ota_switch_and_verify
+from tesserakit.distro_loop import run_distro_iteration_loop
 from tesserakit.fleet import build_all_targets
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.maintainers import route_changed_files
@@ -1344,6 +1346,39 @@ class PackageManagerTests(unittest.TestCase):
             )
             with self.assertRaises(PermissionError):
                 pm.install("tessera-coreutils")
+
+
+class DistroReleaseLoopTests(unittest.TestCase):
+    def test_v100_distro_build_ab_ota_and_iterative_readiness_loop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distro = build_distro_image(
+                ROOT / "images" / "laptop_os.image.json",
+                root_dir=ROOT,
+                out_dir=tmp_path / "laptop_distro",
+                cache_dir=tmp_path / "cas",
+            )
+            self.assertTrue(distro["ok"])
+            self.assertEqual(distro["services"]["active_services"], 5)
+            self.assertIn("tessera-agent-sdk", distro["packages"]["installed"])
+
+            # Verify healthy OTA switch and bad-boot automatic rollback
+            ota_path = Path(distro["ota_slots_path"])
+            sw = ota_switch_and_verify(ota_path, simulate_bad_boot=False)
+            self.assertEqual(sw["active_slot"], "slot_b")
+            rb = ota_switch_and_verify(ota_path, simulate_bad_boot=True)
+            self.assertTrue(rb["rolled_back"])
+            self.assertEqual(rb["active_slot"], "slot_b")
+
+            # Run full iterative distro readiness loop
+            loop_res = run_distro_iteration_loop(
+                ROOT / "images" / "server_intel_ocp.image.json",
+                root_dir=ROOT,
+                out_dir=tmp_path / "loop_out",
+            )
+            self.assertTrue(loop_res["ok"], loop_res)
+            self.assertEqual(loop_res["readiness_pct"], 100.0)
+            self.assertTrue(all(loop_res["checks"].values()))
 
 
 if __name__ == "__main__":

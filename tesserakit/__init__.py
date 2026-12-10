@@ -5,6 +5,8 @@ from tesserakit.graph import ResourceConflict, validate_hardware_graph, diff_cap
 from tesserakit.builder import BuildReport, build_image, simulate_image
 from tesserakit.cache import BuildCache, compute_module_key
 from tesserakit.cap_pack import estimate_footprint_kb, resolve_full_capabilities
+from tesserakit.distro import build_distro_image, ota_switch_and_verify
+from tesserakit.distro_loop import run_distro_iteration_loop
 from tesserakit.fleet import build_all_targets
 from tesserakit.maintainers import load_maintainers, route_changed_files
 from tesserakit.packager import PackageReport, check_toolchain_doctor, package_target_image
@@ -39,6 +41,9 @@ __all__ = [
     "build_image",
     "simulate_image",
     "build_all_targets",
+    "build_distro_image",
+    "ota_switch_and_verify",
+    "run_distro_iteration_loop",
     "package_target_image",
     "check_toolchain_doctor",
     "build_qemu_command",

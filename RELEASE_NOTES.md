@@ -8,7 +8,11 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 | Release | Commit | Date | Status | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
-| **v0.7.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Default `full` capability packs across all 10 targets, `<300ms` fast CAS/parallel builds, universal `.img`/SBOM packager, `build-all` & `doctor` |
+| **v1.0.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | A/B OTA RootFS distro packager & iterative 5-gate Linux-distro readiness loop (`100%`) |
+| **v0.9.5** | `18652f7` | 2026-12-10 | Committed locally (pending push) | Signed package manager (`pkg/repo.json`, dependency solver, atomic rollbacks) |
+| **v0.9.0** | `986a521` | 2026-12-10 | Committed locally (pending push) | POSIX/Linux ABI syscall compatibility (`compat/linux_abi.tes`) & coreutils (`userland/`) |
+| **v0.8.0** | `cadd94b` | 2026-12-10 | Committed locally (pending push) | Capability-scoped init supervisor (`init/`) & 5 core services (`services/`) |
+| **v0.7.0** | `fe45a8b` | 2026-12-10 | Committed locally (pending push) | Default `full` capability packs across all 10 targets, `<300ms` fast CAS/parallel builds, universal `.img`/SBOM packager, `build-all` & `doctor` |
 | **v0.6.0** | `d7dc4ef` | 2026-12-10 | Committed locally (pending push) | Server OCP OS for Intel/AMD x86_64 & ARM: MCTP/PLDM/SPDM/Redfish, eSPI/I3C/LTPI/CXL/RAS, 4 OCP sub-agents |
 | **v0.5.0** | `a0948d3` | 2026-12-10 | Committed locally (pending push) | Linux-scale `MAINTAINERS` router, CAS incremental cache (`16.6x`), SMP/Slab/VFS, driver scaffolder, `scale-bench` |
 | **v0.4.0** | `bdbab92` | 2026-12-10 | Committed locally (pending push) | Trap vectors, MMU/PMP/IPC, zero-alloc net stack, QEMU runner, SMT `@prove` |
@@ -23,7 +27,30 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 ---
 
-## v0.7.0 — Full-Blown Capabilities Across Every Build
+## v1.0.0 — A/B OTA RootFS & Linux-Distribution Readiness Loop
+- Added [tesserakit/distro.py](tesserakit/distro.py) (`tessera_cli.py distro-build`) assembling full kernel + drivers + init services + signed package DB + A/B OTA slots (`ota_slots.json`, `ota_switch_and_verify`).
+- Added [tesserakit/distro_loop.py](tesserakit/distro_loop.py) (`tessera_cli.py distro-loop`) iteratively verifying all 5 distribution readiness pillars (`kernel_and_drivers`, `init_services`, `posix_userland`, `signed_pkg_mgr`, `ota_ab_rootfs`) to `100.0%`.
+- Added [docs/DISTRO_ARCHITECTURE.md](docs/DISTRO_ARCHITECTURE.md), updated [MAINTAINERS.json](MAINTAINERS.json) and [.github/workflows/tessera-ci.yml](.github/workflows/tessera-ci.yml).
+
+---
+
+## v0.9.5 — Signed Package Manager & Atomic Rollbacks (`18652f7`)
+- Added [pkg/repo.json](pkg/repo.json) and [tesserakit/pkg_mgr.py](tesserakit/pkg_mgr.py) (`tessera_cli.py pkg`) with HMAC/SHA-256 verification, dependency solving, capability escalation audit, and NixOS-style atomic generation rollbacks.
+
+---
+
+## v0.9.0 — POSIX/Linux ABI & Coreutils Userland (`986a521`)
+- Added [compat/linux_abi.tes](compat/linux_abi.tes) and [arch/common/posix_bridge.c](arch/common/posix_bridge.c) translating POSIX syscalls (`read`, `write`, `getpid`, `socket`) onto Tessera capabilities.
+- Added [userland/coreutils.py](userland/coreutils.py) (`uname`, `whoami`, `ls`, `cat`, `df`, `ps`, `dmesg`, `ip`, `service`) inside [os_agent/runtime.py](os_agent/runtime.py).
+
+---
+
+## v0.8.0 — Init Service Supervisor (`cadd94b`)
+- Added [init/manager.py](init/manager.py) and `services/*.service.json` (`vfs-mount`, `net-a2a`, `ocp-telemetry`, `os-agent-shell`, `evolve-watchdog`) with topological boot ordering, crash recovery restarts, and capability enforcement.
+
+---
+
+## v0.7.0 — Full-Blown Capabilities Across Every Build (`fe45a8b`)
 - **Full-Capability Pack Resolver (`tesserakit/cap_pack.py`):** Defaults all images (`capability_pack: "full"`) to auto-wire the complete kernel (`core_scheduler`, `os_agent`, `mmu_pmp`, `ipc_ring`, `percpu_smp`, `slab_region`, `vfs_cap`), zero-alloc net (`pkt_pool`, `mini_http`), OCP (`mctp`, `pldm`, `spdm`, `redfish_bridge`), and all board-supported peripheral drivers. Tightened `firmware_bare` (`128/48 KB`) and `iot_rtos` (`160/48 KB`) budgets cleanly.
 - **Fast `<300ms` Build Pipeline (`tesserakit/builder.py`):** Enabled parallel `ThreadPoolExecutor` `clang` compilation + CAS caching in `tessera_cli.py build`.
 - **Unified Full-Stack Runtime & Universal Packager (`arch/common/tessera_runtime.c`, `tesserakit/packager.py`):** Wired `mmu_pmp`, `percpu_smp`, `slab_region`, `vfs_cap`, `pkt_pool`, `mctp`, and `spdm` into `tessera_kernel_main()`, added universal `.img`/`.img.xz` + `sbom.json` + `TESSERA.CAP` packaging (`build --package`), and added `tessera_cli.py doctor`.
