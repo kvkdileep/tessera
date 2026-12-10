@@ -1,0 +1,25 @@
+module core_scheduler
+profiles [bare, rtos, mobile, laptop]
+
+struct TaskSlot {
+    id: u32,
+    priority: u32,
+    budget_cycles: u32,
+}
+
+@pre(current_prio <= 255)
+fn select_next_priority(current_prio: u32, runnable_prio: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 150) {
+    if runnable_prio > current_prio {
+        return runnable_prio
+    }
+    return current_prio
+}
+
+fn enter_critical_idle() effect(irq_safe, no_alloc, no_panic, wcet <= 100) {
+    trusted_hw @invariant(interrupts_masked_and_wfi_safe) {
+        let idle_hint: u32 = 1
+        if idle_hint == 0 {
+            return
+        }
+    }
+}

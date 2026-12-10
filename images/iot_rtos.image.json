@@ -1,0 +1,30 @@
+{
+  "name": "iot-sensor-rtos",
+  "profile": "rtos",
+  "board": "boards/riscv32_virt.board.json",
+  "budgets": {
+    "max_flash_kb": 128,
+    "max_ram_kb": 32,
+    "max_irq_ns": 800
+  },
+  "modules": [
+    "kernel/core_scheduler.tes"
+  ],
+  "drivers": [
+    {
+      "name": "uart-console",
+      "source": "drivers/uart_16550.tes",
+      "caps": ["MMIO(\"uart0\")", "IRQ(\"uart0_rx\")"],
+      "estimated_flash_kb": 6,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "clint-tick",
+      "source": "drivers/timer_clint.tes",
+      "caps": ["MMIO(\"clint0\")", "IRQ(\"timer0\")"],
+      "estimated_flash_kb": 4,
+      "estimated_ram_kb": 1
+    }
+  ],
+  "verify": ["cap_audit", "wcet"]
+}

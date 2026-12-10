@@ -1,0 +1,22 @@
+name: Tessera Sanity & Capability Audit
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  sanity-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Tessera unit & clang sanity tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Verify RTOS & Laptop builds
+        run: |
+          python3 tessera_cli.py sim images/iot_rtos.image.json
+          python3 tessera_cli.py sim images/laptop_os.image.json

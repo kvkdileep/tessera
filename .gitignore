@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.tessera-cache/
+build/
+dist/
+*.o
+*.elf
+*.bin
+*.out
+.DS_Store
+
+# Never commit local SSH/private keys
+venkatakalyan
+venkatakalyan.pub
+id_*
+*.pem
+*.key

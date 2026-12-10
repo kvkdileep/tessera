@@ -1,0 +1,19 @@
+module uart_16550
+profiles [bare, rtos, mobile, laptop]
+
+cap_decl uart_mmio: MMIO(uart0)
+
+struct UartStatus {
+    tx_ready: bool,
+    rx_bytes: u32,
+}
+
+@pre(byte <= 255)
+fn uart_write_byte(uart: cap<MMIO(uart0)>, byte: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 120) {
+    let lsr: u32 = uart.read_reg(0x14)
+    if (lsr & 0x20) != 0 {
+        uart.write_reg(0x00, byte)
+        return 1
+    }
+    return 0
+}

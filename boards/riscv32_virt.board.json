@@ -1,0 +1,17 @@
+{
+  "name": "riscv32_virt",
+  "arch": "riscv32",
+  "flash_kb": 512,
+  "ram_kb": 128,
+  "emulator": "qemu",
+  "mmio_regions": {
+    "uart0": { "base": "0x10000000", "size": "0x100" },
+    "clint0": { "base": "0x02000000", "size": "0x10000" },
+    "spi0": { "base": "0x10010000", "size": "0x1000" }
+  },
+  "irqs": {
+    "uart0_rx": 10,
+    "timer0": 7,
+    "spi0_done": 12
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "workstation-laptop",
+  "profile": "laptop",
+  "board": "boards/riscv64_laptop.board.json",
+  "budgets": {
+    "max_flash_kb": 4096,
+    "max_ram_kb": 262144,
+    "max_irq_ns": 5000
+  },
+  "modules": [
+    "kernel/core_scheduler.tes"
+  ],
+  "drivers": [
+    {
+      "name": "uart-console",
+      "source": "drivers/uart_16550.tes",
+      "caps": ["MMIO(\"uart0\")", "IRQ(\"uart0_rx\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 8
+    },
+    {
+      "name": "clint-tick",
+      "source": "drivers/timer_clint.tes",
+      "caps": ["MMIO(\"clint0\")", "IRQ(\"timer0\")"],
+      "estimated_flash_kb": 12,
+      "estimated_ram_kb": 4
+    }
+  ],
+  "verify": ["cap_audit", "wcet"]
+}

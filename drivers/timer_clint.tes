@@ -1,0 +1,17 @@
+module timer_clint
+profiles [bare, rtos, mobile, laptop]
+
+cap_decl timer_mmio: MMIO(clint0)
+
+fn ack_timer(clint: cap<MMIO(clint0)>, next_cmp: u32) effect(irq_safe, no_alloc, no_panic, wcet <= 80) {
+    clint.write_reg(0x4000, next_cmp)
+}
+
+fn handle_timer_irq(clint: cap<MMIO(clint0)>, ticks: u64) -> u64 effect(irq_safe, no_alloc, no_panic, wcet <= 200) {
+    let status: u32 = clint.read_reg(0x00)
+    if status != 0 {
+        ack_timer(clint, 1000)
+        return ticks + 1
+    }
+    return ticks
+}
