@@ -1,0 +1,21 @@
+module pcie_vdm_cxl
+profiles [laptop, server]
+
+cap_decl cxl_mmio: MMIO(cxl0)
+
+struct CxlEndpointHealth {
+    bdf: u32,
+    link_speed_gen: u32,
+    thermal_warn: bool,
+}
+
+@pre(payload_dwords <= 64)
+fn pcie_send_vdm_mctp(cxl: cap<MMIO(cxl0)>, target_bdf: u32, payload_dwords: u32) -> u32 effect(no_alloc, no_panic, wcet <= 260) {
+    cxl.write_reg(0x04, target_bdf)
+    cxl.write_reg(0x08, payload_dwords)
+    let status: u32 = cxl.read_reg(0x00)
+    if (status &0x01) != 0 {
+        return payload_dwords
+    }
+    return 0
+}

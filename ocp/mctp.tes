@@ -1,0 +1,26 @@
+module mctp
+profiles [rtos, mobile, laptop, server]
+
+cap_decl mctp_bus: IPC(mctp_bus)
+
+linear struct MctpPacket {
+    dest_eid: u32,
+    msg_type: u32,
+    payload_len: u32,
+}
+
+@pre(dest_eid <= 255)
+@prove((dest_eid &255) <= 255)
+fn mctp_route_eid(bus: cap<IPC(mctp_bus)>, dest_eid: u32, payload_len: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 160) {
+    if payload_len> 256 {
+        return 0
+    }
+    let clean_eid: u32 = dest_eid &255
+    bus.write_reg(0x04, clean_eid)
+    return 1
+}
+
+fn mctp_release_packet(pkt: MctpPacket) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 40) {
+    consume(pkt)
+    return 1
+}

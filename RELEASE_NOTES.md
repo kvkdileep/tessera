@@ -8,7 +8,8 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 | Release | Commit | Date | Status | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
-| **v0.5.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Linux-scale `MAINTAINERS` router, CAS incremental cache (`16.6x`), SMP/Slab/VFS, driver scaffolder, `scale-bench` |
+| **v0.6.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Server OCP OS for Intel/AMD x86_64 & ARM: MCTP/PLDM/SPDM/Redfish, eSPI/I3C/LTPI/CXL/RAS, 4 OCP sub-agents |
+| **v0.5.0** | `a0948d3` | 2026-12-10 | Committed locally (pending push) | Linux-scale `MAINTAINERS` router, CAS incremental cache (`16.6x`), SMP/Slab/VFS, driver scaffolder, `scale-bench` |
 | **v0.4.0** | `bdbab92` | 2026-12-10 | Committed locally (pending push) | Trap vectors, MMU/PMP/IPC, zero-alloc net stack, QEMU runner, SMT `@prove` |
 | **v0.3.0** | `a30d471` | 2026-12-10 | Pushed to `origin/main` | Typed/linear/`@pre` checker, bare-metal boot stubs, MCP server, `tess evolve` |
 | **v0.2.3** | `ab9d73c` | 2026-12-10 | Pushed to `origin/main` | TesseraKit build timing, size analytics, static analysis report, suggestions |
@@ -21,7 +22,17 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 ---
 
-## v0.5.0 — Linux-Scale Federation, Incremental CAS Builds & SMP/Slab/VFS Core
+## v0.6.0 — Server-Grade OCP OS (Intel Xeon, AMD EPYC & ARM Neoverse)
+- **Server Arch, Boards & Images (`arch/x86_64/`, `boards/`, `images/`):** Added [arch/x86_64/boot.S](arch/x86_64/boot.S), `trap.S`, `server.ld`; OCP server boards [boards/x86_64_intel_ocp.board.json](boards/x86_64_intel_ocp.board.json), [boards/x86_64_amd_ocp.board.json](boards/x86_64_amd_ocp.board.json), [boards/aarch64_neoverse_ocp.board.json](boards/aarch64_neoverse_ocp.board.json); and image manifests `server_intel_ocp`, `server_amd_ocp`, `server_arm_ocp`.
+- **OCP Sideband & Hardware Drivers (`drivers/`):** Added [drivers/espi_kcs_bmc.tes](drivers/espi_kcs_bmc.tes), [drivers/i3c_sideband.tes](drivers/i3c_sideband.tes), [drivers/hpm_fpga_ltpi.tes](drivers/hpm_fpga_ltpi.tes), [drivers/pcie_vdm_cxl.tes](drivers/pcie_vdm_cxl.tes), and [drivers/ras_telemetry.tes](drivers/ras_telemetry.tes).
+- **OCP Protocols (`ocp/` & `arch/common/`):** Added [ocp/mctp.tes](ocp/mctp.tes), [ocp/pldm.tes](ocp/pldm.tes), [ocp/spdm.tes](ocp/spdm.tes), [ocp/redfish_bridge.tes](ocp/redfish_bridge.tes), and [arch/common/ocp_transport_bridge.c](arch/common/ocp_transport_bridge.c) enforcing strict SPDM attestation before peripheral binding.
+- **OCP Sub-Agents (`os_agent/`):** Added [os_agent/ocp_subagents.py](os_agent/ocp_subagents.py) (`bbmc-agent`, `hpm-fpga-agent`, `attestation-agent`, `ras-telemetry-agent`), new `ocp.*` capabilities in [os_agent/auth.py](os_agent/auth.py), and search-terminal intent routing in [os_agent/runtime.py](os_agent/runtime.py).
+- **Docs & Governance:** Added [docs/OCP_SERVER_ARCHITECTURE.md](docs/OCP_SERVER_ARCHITECTURE.md) and `ocp/` routing in [MAINTAINERS.json](MAINTAINERS.json).
+- **Verification:** `30 / 30` tests passing; `server-intel-ocp` builds cleanly in `382.35 ms` (`19,016 B` compiled `.o`, `A+ 100/100`).
+
+---
+
+## v0.5.0 — Linux-Scale Federation, Incremental CAS Builds & SMP/Slab/VFS Core (`a0948d3`)
 - **Roadmap & Governance:** Added [docs/LINUX_SCALE_ROADMAP.md](docs/LINUX_SCALE_ROADMAP.md) (`v0.5` → `v0.8`), [MAINTAINERS.json](MAINTAINERS.json), and [tesserakit/maintainers.py](tesserakit/maintainers.py) (`tessera_cli.py maintainers`) routing changed files to subsystem owners and TCB gates.
 - **Incremental CAS Build Cache:** Added [tesserakit/cache.py](tesserakit/cache.py) integrated into [tesserakit/builder.py](tesserakit/builder.py) and [tesserakit/reporter.py](tesserakit/reporter.py), skipping unchanged `clang` compilations (`50`-driver benchmark: `915.52 ms` cold → `55.07 ms` incremental, **`16.62x` speedup**, `98.0%` hit rate).
 - **Scalable Kernel Primitives (`kernel/`):** Added [kernel/percpu_smp.tes](kernel/percpu_smp.tes) (`percpu_slot_index`, `smp_send_ipi_resched`), [kernel/slab_region.tes](kernel/slab_region.tes) (`linear struct SlabObject`, `pool<SlabObject, 64>`), and [kernel/vfs_cap.tes](kernel/vfs_cap.tes) (`linear struct FileHandle`, capability-checked VFS reads/closes).

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from os_agent.auth import AgentSession
+from os_agent.ocp_subagents import OCP_SUBAGENTS, OcpSubAgentCoordinator
 from telemetry.analyzer import analyze_friction
 from telemetry.collector import load_events
 from tesserakit.builder import simulate_image
@@ -46,6 +47,7 @@ class OSAgentRuntime:
         self.audit_log_path = audit_log_path
         self.image: ImageSpec = load_image(image_path)
         self.board: BoardSpec = load_board(root_dir / self.image.board)
+        self.ocp = OcpSubAgentCoordinator(self.board, self.image)
         self._job_counter = 0
         self.history: List[JobReceipt] = []
         self.power_mode: str = "balanced"
@@ -106,7 +108,7 @@ class OSAgentRuntime:
             self._record_receipt(receipt)
             return receipt
 
-        ok, summary, data, err = self._dispatch(intent, params)
+        ok, summary, data, err = self._dispatch(intent, params, session)
         receipt = JobReceipt(
             job_id=job_id,
             ok=ok,
@@ -125,6 +127,14 @@ class OSAgentRuntime:
         q = query.strip().lower()
         if not q or q in ("help", "?", "commands"):
             return ("help", ["sys.inspect"], {})
+        if any(k in q for k in ("fpga", "hpm", "ltpi", "rail")):
+            return ("ocp_hpm_fpga", OCP_SUBAGENTS["hpm-fpga-agent"].required_caps, {})
+        if any(k in q for k in ("spdm", "attest")):
+            return ("ocp_spdm_attest", OCP_SUBAGENTS["attestation-agent"].required_caps, {})
+        if any(k in q for k in ("bbmc", "bmc", "pldm", "redfish", "thermal", "fru")):
+            return ("ocp_bbmc", OCP_SUBAGENTS["bbmc-agent"].required_caps, {})
+        if any(k in q for k in ("ras", "mca", "smca", "ecc")):
+            return ("ocp_ras", OCP_SUBAGENTS["ras-telemetry-agent"].required_caps, {})
         if any(k in q for k in ("driver", "irq", "mmio", "hardware", "board")):
             return ("list_drivers", ["drv.list"], {})
         if any(k in q for k in ("build", "sim", "verify", "boot image", "compile")):
@@ -159,8 +169,11 @@ class OSAgentRuntime:
         return str(self.image_path.relative_to(self.root_dir)) if self.image_path.is_absolute() and str(self.image_path).startswith(str(self.root_dir)) else str(self.image_path)
 
     def _dispatch(
-        self, intent: str, params: Dict[str, str]
+        self, intent: str, params: Dict[str, str], session: AgentSession
     ) -> Tuple[bool, str, Dict[str, object], Optional[str]]:
+        if intent in ("ocp_bbmc", "ocp_hpm_fpga", "ocp_spdm_attest", "ocp_ras"):
+            return self.ocp.execute_subagent_intent(session, intent)
+
         if intent == "help":
             return (
                 True,

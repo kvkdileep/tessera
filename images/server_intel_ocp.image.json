@@ -1,0 +1,114 @@
+{
+  "name": "server-intel-ocp",
+  "profile": "server",
+  "board": "boards/x86_64_intel_ocp.board.json",
+  "budgets": {
+    "max_flash_kb": 8192,
+    "max_ram_kb": 1048576,
+    "max_irq_ns": 2500
+  },
+  "modules": [
+    "kernel/core_scheduler.tes",
+    "kernel/os_agent.tes",
+    "kernel/mmu_pmp.tes",
+    "kernel/percpu_smp.tes",
+    "ocp/mctp.tes",
+    "ocp/pldm.tes",
+    "ocp/spdm.tes",
+    "ocp/redfish_bridge.tes"
+  ],
+  "drivers": [
+    {
+      "name": "uart-console",
+      "source": "drivers/uart_16550.tes",
+      "caps": ["MMIO(\"uart0\")", "IRQ(\"uart0_rx\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 8
+    },
+    {
+      "name": "clint-tick",
+      "source": "drivers/timer_clint.tes",
+      "caps": ["MMIO(\"clint0\")", "IRQ(\"timer0\")"],
+      "estimated_flash_kb": 12,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "nvme-raid",
+      "source": "drivers/nvme_blk.tes",
+      "caps": ["MMIO(\"nvme0\")", "IRQ(\"nvme0_cq\")"],
+      "estimated_flash_kb": 32,
+      "estimated_ram_kb": 64
+    },
+    {
+      "name": "eth-100g",
+      "source": "drivers/nic_virtio_eth.tes",
+      "caps": ["MMIO(\"net0\")", "IRQ(\"net0_rx\")"],
+      "estimated_flash_kb": 32,
+      "estimated_ram_kb": 64
+    },
+    {
+      "name": "pcie-root",
+      "source": "drivers/pcie_ecam.tes",
+      "caps": ["MMIO(\"pcie0\")", "IRQ(\"pcie0_inta\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 16
+    },
+    {
+      "name": "sys-watchdog",
+      "source": "drivers/watchdog_wdt.tes",
+      "caps": ["MMIO(\"wdt0\")", "IRQ(\"wdt0_bark\")"],
+      "estimated_flash_kb": 4,
+      "estimated_ram_kb": 2
+    },
+    {
+      "name": "pmu-server",
+      "source": "drivers/power_pmu.tes",
+      "caps": ["MMIO(\"pmu0\")", "IRQ(\"pmu0_wake\")"],
+      "estimated_flash_kb": 8,
+      "estimated_ram_kb": 4
+    },
+    {
+      "name": "agent-search-fb",
+      "source": "drivers/fb_text_console.tes",
+      "caps": ["MMIO(\"fb0\")", "IRQ(\"fb0_vsync\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 128
+    },
+    {
+      "name": "bbmc-espi",
+      "source": "drivers/espi_kcs_bmc.tes",
+      "caps": ["MMIO(\"espi0\")", "IRQ(\"espi0_oob\")"],
+      "estimated_flash_kb": 12,
+      "estimated_ram_kb": 8
+    },
+    {
+      "name": "dcsci-i3c",
+      "source": "drivers/i3c_sideband.tes",
+      "caps": ["MMIO(\"i3c0\")", "IRQ(\"i3c0_ibi\")"],
+      "estimated_flash_kb": 10,
+      "estimated_ram_kb": 8
+    },
+    {
+      "name": "hpm-fpga",
+      "source": "drivers/hpm_fpga_ltpi.tes",
+      "caps": ["MMIO(\"fpga0\")", "IRQ(\"fpga0_ltpi\")"],
+      "estimated_flash_kb": 16,
+      "estimated_ram_kb": 16
+    },
+    {
+      "name": "cxl-vdm",
+      "source": "drivers/pcie_vdm_cxl.tes",
+      "caps": ["MMIO(\"cxl0\")", "IRQ(\"cxl0_aer\")"],
+      "estimated_flash_kb": 14,
+      "estimated_ram_kb": 16
+    },
+    {
+      "name": "intel-mca-ras",
+      "source": "drivers/ras_telemetry.tes",
+      "caps": ["MMIO(\"ras0\")", "IRQ(\"ras0_mce\")"],
+      "estimated_flash_kb": 10,
+      "estimated_ram_kb": 8
+    }
+  ],
+  "verify": ["cap_audit", "wcet"]
+}

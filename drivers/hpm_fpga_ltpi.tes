@@ -1,0 +1,26 @@
+module hpm_fpga_ltpi
+profiles [server]
+
+cap_decl fpga_mmio: MMIO(fpga0)
+
+struct HpmFpgaTelemetry {
+    ltpi_link_up: bool,
+    rails_ok_mask: u32,
+    bitstream_crc: u32,
+}
+
+@pre(rail_id <= 31)
+fn fpga_read_ltpi_rail(fpga: cap<MMIO(fpga0)>, rail_id: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 180) {
+    let link: u32 = fpga.read_reg(0x00)
+    if (link &0x01) == 0 {
+        return 0
+    }
+    trusted_hw @invariant(ltpi_frame_crc_valid) {
+        fpga.write_reg(0x10, rail_id)
+    }
+    return fpga.read_reg(0x14)
+}
+
+fn fpga_bitstream_crc(fpga: cap<MMIO(fpga0)>) -> u32 effect(no_alloc, no_panic, wcet <= 120) {
+    return fpga.read_reg(0x20)
+}

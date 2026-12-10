@@ -1,0 +1,11 @@
+module redfish_bridge
+profiles [server]
+
+cap_decl rf_bus: IPC(redfish_bus)
+
+@pre(power_watts <= 2000)
+fn redfish_set_power_cap(bus: cap<IPC(redfish_bus)>, chassis_id: u32, power_watts: u32) -> u32 effect(no_alloc, no_panic, wcet <= 180) {
+    bus.write_reg(0x04, chassis_id)
+    bus.write_reg(0x08, power_watts)
+    return 1
+}

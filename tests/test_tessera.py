@@ -15,6 +15,7 @@ from typing import Dict, Optional, Tuple
 
 from os_agent.auth import AgentSession, TokenAuthority
 from os_agent.mcp import TesseraMCPServer
+from os_agent.ocp_subagents import OcpSubAgentCoordinator
 from os_agent.runtime import OSAgentRuntime
 from os_agent.server import make_agent_handler
 from telemetry.analyzer import analyze_friction
@@ -43,8 +44,9 @@ class TesseraLanguageSanityTests(unittest.TestCase):
             sorted((ROOT / "drivers").glob("*.tes"))
             + sorted((ROOT / "kernel").glob("*.tes"))
             + sorted((ROOT / "net").glob("*.tes"))
+            + sorted((ROOT / "ocp").glob("*.tes"))
         )
-        self.assertGreaterEqual(len(tes_files), 17)
+        self.assertGreaterEqual(len(tes_files), 26)
         for path in tes_files:
             src = path.read_text(encoding="utf-8")
             mod = parse_source(src, filename=str(path))
@@ -213,6 +215,9 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
             "mobile_os.image.json",
             "laptop_os.image.json",
             "server_os.image.json",
+            "server_intel_ocp.image.json",
+            "server_amd_ocp.image.json",
+            "server_arm_ocp.image.json",
             "rpi4_os.image.json",
             "rpi5_os.image.json",
         ]
@@ -981,6 +986,141 @@ int main(void) {
         mod = parse_source(src, filename="can_bus.tes")
         self.assertTrue(check_module(mod, target_profile="rtos").ok)
         self.assertEqual(format_module(mod), src)
+
+
+class OcpServerTests(unittest.TestCase):
+    def test_x86_64_startup_assembly_compiles_with_clang(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            for asm in (
+                ROOT / "arch" / "x86_64" / "boot.S",
+                ROOT / "arch" / "x86_64" / "trap.S",
+            ):
+                out_o = Path(tmp) / f"{asm.stem}.o"
+                proc = subprocess.run(
+                    [clang, "--target=x86_64-none-elf", "-c", str(asm), "-o", str(out_o)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_ocp_protocol_c_bridge_strict_spdm_attestation_and_clang(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            c_sources = []
+            for rel in (
+                "ocp/mctp.tes",
+                "ocp/pldm.tes",
+                "ocp/spdm.tes",
+                "ocp/redfish_bridge.tes",
+                "drivers/espi_kcs_bmc.tes",
+                "drivers/hpm_fpga_ltpi.tes",
+            ):
+                src = ROOT / rel
+                c_out = tmp_path / f"{src.stem}.c"
+                c_out.write_text(
+                    generate_c(parse_source(src.read_text(encoding="utf-8")), profile="server"),
+                    encoding="utf-8",
+                )
+                c_sources.append(str(c_out))
+
+            harness = tmp_path / "ocp_main.c"
+            harness.write_text(
+                """
+#include <stdint.h>
+#include <assert.h>
+
+typedef struct { uintptr_t base; uint32_t size; uint32_t irq; } tess_cap_t;
+
+uint32_t tess_ocp_attest_and_bind(
+    tess_cap_t rot,
+    tess_cap_t mctp,
+    tess_cap_t espi,
+    uint32_t target_eid,
+    uint32_t slot_id,
+    uint32_t observed_digest,
+    uint32_t expected_digest
+);
+uint32_t fpga_read_ltpi_rail(tess_cap_t fpga, uint32_t rail_id);
+
+int main(void) {
+    tess_cap_t rot = {0x1000u, 0x100u, 0u};
+    tess_cap_t mctp = {0x2000u, 0x100u, 0u};
+    tess_cap_t espi = {0xfe010000u, 0x1000u, 46u};
+    tess_cap_t fpga = {0xfe100000u, 0x10000u, 48u};
+
+    assert(tess_ocp_attest_and_bind(rot, mctp, espi, 10u, 0u, 0xCAFEBABEu, 0xCAFEBABEu) == 1u);
+    assert(tess_ocp_attest_and_bind(rot, mctp, espi, 10u, 0u, 0xDEAD0000u, 0xCAFEBABEu) == 0u);
+    assert(tess_ocp_attest_and_bind(rot, mctp, espi, 10u, 0u, 0u, 0xCAFEBABEu) == 0u);
+    assert(fpga_read_ltpi_rail(fpga, 2u) == 0u);
+    return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            bin_out = tmp_path / "ocp_bin"
+            proc = subprocess.run(
+                [clang, "-std=c99", "-Wall", "-Wextra", "-Werror"]
+                + c_sources
+                + [str(ROOT / "arch" / "common" / "ocp_transport_bridge.c"), str(harness), "-o", str(bin_out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            run = subprocess.run([str(bin_out)], capture_output=True, text=True, check=False)
+            self.assertEqual(run.returncode, 0)
+
+    def test_ocp_subagent_attenuation_and_plane_isolation(self) -> None:
+        authority = TokenAuthority(secret=b"ocp-server-secret")
+        root_tok = authority.mint(
+            "server-orchestrator",
+            ["ocp.mctp", "ocp.pldm", "ocp.redfish", "ocp.fpga", "ocp.ltpi", "ocp.spdm", "ocp.ras"],
+        )
+
+        for img_name, expected_ras in (
+            ("server_intel_ocp.image.json", "Intel MCA"),
+            ("server_amd_ocp.image.json", "AMD SMCA"),
+            ("server_arm_ocp.image.json", "ARM SBSA RAS"),
+        ):
+            rt = OSAgentRuntime(ROOT / "images" / img_name, root_dir=ROOT)
+            coord = OcpSubAgentCoordinator(rt.board, rt.image)
+
+            bbmc_tok = coord.mint_subagent_token(authority, root_tok, "bbmc-agent")
+            fpga_tok = coord.mint_subagent_token(authority, root_tok, "hpm-fpga-agent")
+            spdm_tok = coord.mint_subagent_token(authority, root_tok, "attestation-agent")
+            ras_tok = coord.mint_subagent_token(authority, root_tok, "ras-telemetry-agent")
+            self.assertIsNotNone(bbmc_tok)
+            self.assertIsNotNone(fpga_tok)
+            self.assertIsNotNone(spdm_tok)
+            self.assertIsNotNone(ras_tok)
+
+            bbmc_s = authority.verify(bbmc_tok or "")
+            fpga_s = authority.verify(fpga_tok or "")
+            spdm_s = authority.verify(spdm_tok or "")
+            ras_s = authority.verify(ras_tok or "")
+            assert bbmc_s and fpga_s and spdm_s and ras_s
+
+            self.assertTrue(rt.execute_query(bbmc_s, "query bbmc thermal sensors").ok)
+            self.assertTrue(rt.execute_query(fpga_s, "check hpm fpga rails").ok)
+            self.assertTrue(rt.execute_query(spdm_s, "attest pcie peripherals via spdm").ok)
+            r_ras = rt.execute_query(ras_s, "inspect ras mca counters")
+            self.assertTrue(r_ras.ok)
+            self.assertEqual(r_ras.data["ras_backend"], expected_ras)
+
+            # Strict cross-plane isolation: bbmc-agent cannot query HPM FPGA or SPDM
+            denied = rt.execute_query(bbmc_s, "check hpm fpga rails")
+            self.assertFalse(denied.ok)
+            self.assertEqual(denied.error_code, "AUTH_CAP_DENIED")
+
+    def test_maintainers_routes_ocp_subsystem(self) -> None:
+        route = route_changed_files(ROOT / "MAINTAINERS.json", ["ocp/spdm.tes"])
+        self.assertIn("ocp-protocol-agents", route["maintainers"])
+        self.assertFalse(route["tcb_critical"])
 
 
 if __name__ == "__main__":

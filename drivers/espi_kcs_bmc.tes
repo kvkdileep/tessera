@@ -1,0 +1,21 @@
+module espi_kcs_bmc
+profiles [laptop, server]
+
+cap_decl espi_mmio: MMIO(espi0)
+
+struct EspiOobFrame {
+    channel: u8,
+    tag: u8,
+    len_bytes: u32,
+}
+
+@pre(len_bytes <= 256)
+fn espi_send_bmc_oob(espi: cap<MMIO(espi0)>, channel: u32, len_bytes: u32) -> u32 effect(no_alloc, no_panic, wcet <= 220) {
+    let sts: u32 = espi.read_reg(0x00)
+    if (sts &0x02) != 0 {
+        return 0
+    }
+    espi.write_reg(0x04, channel)
+    espi.write_reg(0x08, len_bytes)
+    return len_bytes
+}

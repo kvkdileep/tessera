@@ -1,0 +1,24 @@
+module pldm
+profiles [rtos, laptop, server]
+
+cap_decl pldm_bus: IPC(pldm_bus)
+
+struct PldmSensorReading {
+    sensor_id: u32,
+    millivolts_or_mc: u32,
+    operational_state: u32,
+}
+
+@pre(sensor_id <= 255)
+fn pldm_query_sensor(bus: cap<IPC(pldm_bus)>, sensor_id: u32, pldm_type: u32) -> u32 effect(no_alloc, no_panic, wcet <= 200) {
+    bus.write_reg(0x04, sensor_id)
+    bus.write_reg(0x08, pldm_type)
+    return bus.read_reg(0x0c)
+}
+
+@pre(rde_op <= 15)
+fn pldm_rde_operation(bus: cap<IPC(pldm_bus)>, resource_id: u32, rde_op: u32) -> u32 effect(no_alloc, no_panic, wcet <= 220) {
+    bus.write_reg(0x10, resource_id)
+    bus.write_reg(0x14, rde_op)
+    return 1
+}

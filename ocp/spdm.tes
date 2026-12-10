@@ -1,0 +1,24 @@
+module spdm
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl spdm_rot: AUTH(spdm_rot)
+
+struct SpdmMeasurement {
+    slot_id: u32,
+    digest_lo: u32,
+    attested: bool,
+}
+
+@pre(slot_id <= 7)
+fn spdm_verify_measurement(rot: cap<AUTH(spdm_rot)>, slot_id: u32, observed_digest: u32, expected_digest: u32) -> u32 effect(no_alloc, no_panic, wcet <= 320) {
+    if observed_digest == 0 {
+        rot.write_reg(0x10, 0)
+        return 0
+    }
+    if observed_digest == expected_digest {
+        rot.write_reg(0x08, slot_id)
+        return 1
+    }
+    rot.write_reg(0x10, slot_id)
+    return 0
+}

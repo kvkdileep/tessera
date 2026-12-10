@@ -1,0 +1,37 @@
+{
+  "name": "aarch64_neoverse_ocp",
+  "arch": "aarch64",
+  "flash_kb": 65536,
+  "ram_kb": 536870912,
+  "emulator": "qemu",
+  "mmio_regions": {
+    "uart0": { "base": "0x09000000", "size": "0x1000" },
+    "clint0": { "base": "0x08000000", "size": "0x10000" },
+    "nvme0": { "base": "0x40000000", "size": "0x10000" },
+    "net0": { "base": "0x40100000", "size": "0x10000" },
+    "pcie0": { "base": "0x30000000", "size": "0x10000000" },
+    "wdt0": { "base": "0x09010000", "size": "0x1000" },
+    "pmu0": { "base": "0x09020000", "size": "0x1000" },
+    "fb0": { "base": "0x10000000", "size": "0x1000000" },
+    "espi0": { "base": "0x09100000", "size": "0x1000" },
+    "i3c0": { "base": "0x09110000", "size": "0x1000" },
+    "fpga0": { "base": "0x0a000000", "size": "0x10000" },
+    "cxl0": { "base": "0x42000000", "size": "0x10000" },
+    "ras0": { "base": "0x09120000", "size": "0x1000" }
+  },
+  "irqs": {
+    "uart0_rx": 33,
+    "timer0": 30,
+    "nvme0_cq": 64,
+    "net0_rx": 65,
+    "pcie0_inta": 66,
+    "wdt0_bark": 67,
+    "pmu0_wake": 68,
+    "fb0_vsync": 69,
+    "espi0_oob": 70,
+    "i3c0_ibi": 71,
+    "fpga0_ltpi": 72,
+    "cxl0_aer": 73,
+    "ras0_mce": 74
+  }
+}

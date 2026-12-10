@@ -43,6 +43,13 @@
       "required_checks": ["unittest", "linear_check", "clang_c99"]
     },
     {
+      "name": "OCP Protocols (MCTP/PLDM/SPDM/Redfish)",
+      "paths": ["ocp/"],
+      "maintainers": ["ocp-protocol-agents", "security-maintainers"],
+      "tcb_critical": false,
+      "required_checks": ["unittest", "linear_check", "clang_c99"]
+    },
+    {
       "name": "OS Agent & MCP Gateway",
       "paths": ["os_agent/"],
       "maintainers": ["agent-runtime-maintainers"],

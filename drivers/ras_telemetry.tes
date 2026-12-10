@@ -1,0 +1,16 @@
+module ras_telemetry
+profiles [server]
+
+cap_decl ras_mmio: MMIO(ras0)
+
+struct RasErrorSnapshot {
+    vendor_id: u32,
+    ce_count: u32,
+    uce_count: u32,
+}
+
+@pre(bank_id <= 31)
+fn ras_read_bank_errors(ras: cap<MMIO(ras0)>, bank_id: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 150) {
+    ras.write_reg(0x04, bank_id)
+    return ras.read_reg(0x08)
+}

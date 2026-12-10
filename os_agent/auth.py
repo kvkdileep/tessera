@@ -21,6 +21,14 @@ ALL_AGENT_CAPS: FrozenSet[str] = frozenset(
         "disk.inspect",
         "telemetry.analyze",
         "sys.power",
+        "ocp.mctp",
+        "ocp.pldm",
+        "ocp.redfish",
+        "ocp.spdm",
+        "ocp.fpga",
+        "ocp.ltpi",
+        "ocp.i3c",
+        "ocp.ras",
     }
 )
 

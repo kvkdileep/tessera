@@ -1,0 +1,21 @@
+module i3c_sideband
+profiles [rtos, mobile, laptop, server]
+
+cap_decl i3c_mmio: MMIO(i3c0)
+
+struct I3cTargetDesc {
+    dyn_addr: u8,
+    ibi_enabled: bool,
+    payload_len: u32,
+}
+
+@pre(dyn_addr <= 127)
+fn i3c_send_ccc(i3c: cap<MMIO(i3c0)>, dyn_addr: u32, ccc_cmd: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 240) {
+    i3c.write_reg(0x04, dyn_addr)
+    i3c.write_reg(0x08, ccc_cmd)
+    let ack: u32 = i3c.read_reg(0x00)
+    if (ack &0x01) != 0 {
+        return 1
+    }
+    return 0
+}

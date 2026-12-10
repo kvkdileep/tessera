@@ -5,12 +5,15 @@ from os_agent.runtime import JobReceipt, OSAgentRuntime
 from os_agent.terminal import render_banner, run_boot_terminal
 from os_agent.server import start_agent_server
 from os_agent.mcp import TesseraMCPServer
+from os_agent.ocp_subagents import OCP_SUBAGENTS, OcpSubAgentCoordinator
 
 __all__ = [
     "AgentSession",
     "TokenAuthority",
     "JobReceipt",
     "OSAgentRuntime",
+    "OcpSubAgentCoordinator",
+    "OCP_SUBAGENTS",
     "TesseraMCPServer",
     "mint_token",
     "verify_token",
