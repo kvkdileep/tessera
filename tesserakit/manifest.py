@@ -39,6 +39,7 @@ class ImageSpec:
     modules: List[str]
     drivers: List[DriverDecl]
     verify: List[str] = field(default_factory=lambda: ["cap_audit", "wcet"])
+    capability_pack: str = "full"  # "full" | "minimal"
 
 
 def load_board(path: Path) -> BoardSpec:
@@ -77,4 +78,5 @@ def load_image(path: Path) -> ImageSpec:
         modules=list(data.get("modules", [])),
         drivers=drivers,
         verify=list(data.get("verify", ["cap_audit", "wcet"])),
+        capability_pack=str(data.get("capability_pack", "full")),
     )

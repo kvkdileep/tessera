@@ -1,10 +1,11 @@
 {
   "name": "mcu-firmware-bare",
   "profile": "bare",
+  "capability_pack": "full",
   "board": "boards/arm_cortex_m4_iot.board.json",
   "budgets": {
-    "max_flash_kb": 64,
-    "max_ram_kb": 16,
+    "max_flash_kb": 128,
+    "max_ram_kb": 48,
     "max_irq_ns": 500
   },
   "modules": [

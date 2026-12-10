@@ -4,7 +4,10 @@ from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_board, lo
 from tesserakit.graph import ResourceConflict, validate_hardware_graph, diff_capabilities
 from tesserakit.builder import BuildReport, build_image, simulate_image
 from tesserakit.cache import BuildCache, compute_module_key
+from tesserakit.cap_pack import estimate_footprint_kb, resolve_full_capabilities
+from tesserakit.fleet import build_all_targets
 from tesserakit.maintainers import load_maintainers, route_changed_files
+from tesserakit.packager import PackageReport, check_toolchain_doctor, package_target_image
 from tesserakit.qemu_runner import QemuRunResult, build_qemu_command, run_qemu_serial_expect
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import RpiPackageReport, package_rpi_image
@@ -17,6 +20,7 @@ __all__ = [
     "ResourceConflict",
     "BuildReport",
     "BuildCache",
+    "PackageReport",
     "QemuRunResult",
     "RpiPackageReport",
     "load_board",
@@ -26,8 +30,13 @@ __all__ = [
     "validate_hardware_graph",
     "diff_capabilities",
     "compute_module_key",
+    "resolve_full_capabilities",
+    "estimate_footprint_kb",
     "build_image",
     "simulate_image",
+    "build_all_targets",
+    "package_target_image",
+    "check_toolchain_doctor",
     "build_qemu_command",
     "run_qemu_serial_expect",
     "package_rpi_image",

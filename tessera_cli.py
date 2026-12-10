@@ -20,9 +20,11 @@ from tessera.checker import check_module
 from tessera.formatter import format_module
 from tessera.parser import ParseError, parse_source
 from tesserakit.builder import build_image, simulate_image
+from tesserakit.fleet import build_all_targets
 from tesserakit.graph import diff_capabilities
 from tesserakit.maintainers import route_changed_files
 from tesserakit.manifest import load_image
+from tesserakit.packager import check_toolchain_doctor, package_target_image
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
 from tesserakit.scale_bench import run_scale_benchmark, scaffold_driver
@@ -51,6 +53,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_build.add_argument("--out", type=Path, default=Path("build"))
     p_build.add_argument("--format", choices=["summary", "json", "both"], default="summary")
     p_build.add_argument("--no-cache", action="store_true")
+    p_build.add_argument("--package", action="store_true", help="Also emit bootable .img/.img.xz, SBOM, and TESSERA.CAP")
+
+    p_all = sub.add_parser("build-all", help="Build every target image with full capabilities")
+    p_all.add_argument("--root", type=Path, default=Path("."))
+    p_all.add_argument("--out", type=Path, default=Path("build/fleet"))
+    p_all.add_argument("--package", action="store_true", help="Package .img/.img.xz + SBOM for every target")
+
+    sub.add_parser("doctor", help="Inspect installed compilers, linkers, emulators, and SMT solvers")
 
     p_sim = sub.add_parser("sim", help="Build and simulate an image in Virtual HAL / QEMU")
     p_sim.add_argument("image", type=Path)
@@ -120,6 +130,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_fmt(args.file, args.write)
     if args.cmd == "build":
         cache_dir = None if args.no_cache else (args.root / ".tessera-cache" / "cas")
+        if args.package:
+            pkg = package_target_image(args.image, root_dir=args.root, out_dir=args.out, cache_dir=cache_dir)
+            print(json.dumps(pkg.to_dict(), indent=2))
+            return 0 if pkg.ok else 1
         rep = build_image(args.image, root_dir=args.root, out_dir=args.out, cache_dir=cache_dir)
         if args.format == "json":
             print(json.dumps(rep.to_dict(), indent=2))
@@ -129,6 +143,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             print(format_build_report(rep))
         return 0 if rep.ok else 1
+    if args.cmd == "build-all":
+        res = build_all_targets(root_dir=args.root, out_dir=args.out, package_all=args.package)
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
+    if args.cmd == "doctor":
+        doc = check_toolchain_doctor()
+        print(json.dumps(doc, indent=2))
+        return 0 if doc["ok"] else 1
     if args.cmd == "sim":
         res = simulate_image(args.image, root_dir=args.root, out_dir=args.out)
         print(json.dumps(res, indent=2))

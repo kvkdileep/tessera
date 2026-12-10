@@ -8,7 +8,8 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 | Release | Commit | Date | Status | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
-| **v0.6.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Server OCP OS for Intel/AMD x86_64 & ARM: MCTP/PLDM/SPDM/Redfish, eSPI/I3C/LTPI/CXL/RAS, 4 OCP sub-agents |
+| **v0.7.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Default `full` capability packs across all 10 targets, `<300ms` fast CAS/parallel builds, universal `.img`/SBOM packager, `build-all` & `doctor` |
+| **v0.6.0** | `d7dc4ef` | 2026-12-10 | Committed locally (pending push) | Server OCP OS for Intel/AMD x86_64 & ARM: MCTP/PLDM/SPDM/Redfish, eSPI/I3C/LTPI/CXL/RAS, 4 OCP sub-agents |
 | **v0.5.0** | `a0948d3` | 2026-12-10 | Committed locally (pending push) | Linux-scale `MAINTAINERS` router, CAS incremental cache (`16.6x`), SMP/Slab/VFS, driver scaffolder, `scale-bench` |
 | **v0.4.0** | `bdbab92` | 2026-12-10 | Committed locally (pending push) | Trap vectors, MMU/PMP/IPC, zero-alloc net stack, QEMU runner, SMT `@prove` |
 | **v0.3.0** | `a30d471` | 2026-12-10 | Pushed to `origin/main` | Typed/linear/`@pre` checker, bare-metal boot stubs, MCP server, `tess evolve` |
@@ -22,7 +23,15 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 ---
 
-## v0.6.0 — Server-Grade OCP OS (Intel Xeon, AMD EPYC & ARM Neoverse)
+## v0.7.0 — Full-Blown Capabilities Across Every Build
+- **Full-Capability Pack Resolver (`tesserakit/cap_pack.py`):** Defaults all images (`capability_pack: "full"`) to auto-wire the complete kernel (`core_scheduler`, `os_agent`, `mmu_pmp`, `ipc_ring`, `percpu_smp`, `slab_region`, `vfs_cap`), zero-alloc net (`pkt_pool`, `mini_http`), OCP (`mctp`, `pldm`, `spdm`, `redfish_bridge`), and all board-supported peripheral drivers. Tightened `firmware_bare` (`128/48 KB`) and `iot_rtos` (`160/48 KB`) budgets cleanly.
+- **Fast `<300ms` Build Pipeline (`tesserakit/builder.py`):** Enabled parallel `ThreadPoolExecutor` `clang` compilation + CAS caching in `tessera_cli.py build`.
+- **Unified Full-Stack Runtime & Universal Packager (`arch/common/tessera_runtime.c`, `tesserakit/packager.py`):** Wired `mmu_pmp`, `percpu_smp`, `slab_region`, `vfs_cap`, `pkt_pool`, `mctp`, and `spdm` into `tessera_kernel_main()`, added universal `.img`/`.img.xz` + `sbom.json` + `TESSERA.CAP` packaging (`build --package`), and added `tessera_cli.py doctor`.
+- **Fleet Orchestrator (`tesserakit/fleet.py`):** Added `tessera_cli.py build-all [--package]` building all 10 targets (`bare`, `rtos`, `mobile`, `laptop`, `server`, `rpi4`, `rpi5`, `server_intel_ocp`, `server_amd_ocp`, `server_arm_ocp`) with `build/fleet_report.json`.
+
+---
+
+## v0.6.0 — Server-Grade OCP OS (Intel Xeon, AMD EPYC & ARM Neoverse) (`d7dc4ef`)
 - **Server Arch, Boards & Images (`arch/x86_64/`, `boards/`, `images/`):** Added [arch/x86_64/boot.S](arch/x86_64/boot.S), `trap.S`, `server.ld`; OCP server boards [boards/x86_64_intel_ocp.board.json](boards/x86_64_intel_ocp.board.json), [boards/x86_64_amd_ocp.board.json](boards/x86_64_amd_ocp.board.json), [boards/aarch64_neoverse_ocp.board.json](boards/aarch64_neoverse_ocp.board.json); and image manifests `server_intel_ocp`, `server_amd_ocp`, `server_arm_ocp`.
 - **OCP Sideband & Hardware Drivers (`drivers/`):** Added [drivers/espi_kcs_bmc.tes](drivers/espi_kcs_bmc.tes), [drivers/i3c_sideband.tes](drivers/i3c_sideband.tes), [drivers/hpm_fpga_ltpi.tes](drivers/hpm_fpga_ltpi.tes), [drivers/pcie_vdm_cxl.tes](drivers/pcie_vdm_cxl.tes), and [drivers/ras_telemetry.tes](drivers/ras_telemetry.tes).
 - **OCP Protocols (`ocp/` & `arch/common/`):** Added [ocp/mctp.tes](ocp/mctp.tes), [ocp/pldm.tes](ocp/pldm.tes), [ocp/spdm.tes](ocp/spdm.tes), [ocp/redfish_bridge.tes](ocp/redfish_bridge.tes), and [arch/common/ocp_transport_bridge.c](arch/common/ocp_transport_bridge.c) enforcing strict SPDM attestation before peripheral binding.

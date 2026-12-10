@@ -26,9 +26,12 @@ from tessera.codegen_c import generate_c
 from tessera.formatter import format_module
 from tessera.parser import parse_source
 from tesserakit.builder import build_image, simulate_image
+from tesserakit.cap_pack import resolve_full_capabilities
+from tesserakit.fleet import build_all_targets
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.maintainers import route_changed_files
-from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_image
+from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_board, load_image
+from tesserakit.packager import check_toolchain_doctor, package_target_image
 from tesserakit.qemu_runner import build_qemu_command, run_qemu_serial_expect
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
@@ -373,7 +376,7 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
             self.assertGreater(rep.timing["total_ms"], 0.0)
             self.assertGreater(rep.size["total_c_bytes"], 0)
             self.assertGreater(rep.size["total_obj_bytes"], 0)
-            self.assertEqual(rep.static_analysis["modules_analyzed"], 10)
+            self.assertGreaterEqual(rep.static_analysis["modules_analyzed"], 18)
             self.assertGreater(rep.static_analysis["quality_score"], 0)
             self.assertTrue(len(rep.suggestions) >= 1)
             self.assertTrue(Path(rep.report_path).exists())
@@ -609,19 +612,27 @@ fn send_dma(desc: DmaDesc) effect(no_alloc, no_panic) {
         self.assertIsNotNone(clang)
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            sched_c = tmp_path / "sched.c"
-            agent_c = tmp_path / "os_agent.c"
+            c_files = []
+            for rel in (
+                "kernel/core_scheduler.tes",
+                "kernel/os_agent.tes",
+                "kernel/mmu_pmp.tes",
+                "kernel/percpu_smp.tes",
+                "kernel/slab_region.tes",
+                "kernel/vfs_cap.tes",
+                "net/pkt_pool.tes",
+                "ocp/mctp.tes",
+                "ocp/spdm.tes",
+            ):
+                p = ROOT / rel
+                c_out = tmp_path / f"{p.stem}.c"
+                c_out.write_text(
+                    generate_c(parse_source(p.read_text(encoding="utf-8")), profile="laptop"),
+                    encoding="utf-8",
+                )
+                c_files.append(str(c_out))
             entry_c = tmp_path / "entry.c"
             bin_out = tmp_path / "rt_bin"
-
-            sched_c.write_text(
-                generate_c(parse_source((ROOT / "kernel" / "core_scheduler.tes").read_text(encoding="utf-8")), profile="laptop"),
-                encoding="utf-8",
-            )
-            agent_c.write_text(
-                generate_c(parse_source((ROOT / "kernel" / "os_agent.tes").read_text(encoding="utf-8")), profile="laptop"),
-                encoding="utf-8",
-            )
             entry_c.write_text("void tessera_kernel_main(void);\nint main(void) { tessera_kernel_main(); return 0; }\n", encoding="utf-8")
 
             proc = subprocess.run(
@@ -631,8 +642,9 @@ fn send_dma(desc: DmaDesc) effect(no_alloc, no_panic) {
                     "-Wall",
                     "-Wextra",
                     "-Werror",
-                    str(sched_c),
-                    str(agent_c),
+                ]
+                + c_files
+                + [
                     str(ROOT / "arch" / "common" / "tessera_runtime.c"),
                     str(entry_c),
                     "-o",
@@ -1121,6 +1133,74 @@ int main(void) {
         route = route_changed_files(ROOT / "MAINTAINERS.json", ["ocp/spdm.tes"])
         self.assertIn("ocp-protocol-agents", route["maintainers"])
         self.assertFalse(route["tcb_critical"])
+
+
+class V07FullCapabilitiesTests(unittest.TestCase):
+    def test_v07_full_capability_pack_expands_all_targets(self) -> None:
+        for img_file in sorted((ROOT / "images").glob("*.image.json")):
+            img = load_image(img_file)
+            board = load_board(ROOT / img.board)
+            full = resolve_full_capabilities(img, board, ROOT)
+            self.assertEqual(full.capability_pack, "full")
+            self.assertIn("kernel/mmu_pmp.tes", full.modules)
+            self.assertIn("kernel/percpu_smp.tes", full.modules)
+            self.assertIn("net/pkt_pool.tes", full.modules)
+            self.assertIn("ocp/spdm.tes", full.modules)
+            self.assertGreaterEqual(len(full.drivers), len(img.drivers))
+
+    def test_v07_quick_incremental_build_stays_under_300ms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cas_dir = Path(tmp) / "cas"
+            cold = build_image(
+                ROOT / "images" / "server_intel_ocp.image.json",
+                root_dir=ROOT,
+                out_dir=Path(tmp) / "cold",
+                cache_dir=cas_dir,
+            )
+            self.assertTrue(cold.ok)
+            warm = build_image(
+                ROOT / "images" / "server_intel_ocp.image.json",
+                root_dir=ROOT,
+                out_dir=Path(tmp) / "warm",
+                cache_dir=cas_dir,
+            )
+            self.assertTrue(warm.ok)
+            self.assertGreater(warm.cache["hits"], 20)
+            self.assertLess(warm.timing["total_ms"], 300.0)
+
+    def test_v07_universal_packager_emits_img_sbom_and_cap_cert(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = package_target_image(
+                ROOT / "images" / "iot_rtos.image.json",
+                root_dir=ROOT,
+                out_dir=Path(tmp) / "pkg_rtos",
+                cache_dir=Path(tmp) / "cas",
+            )
+            self.assertTrue(pkg.ok)
+            raw = Path(pkg.raw_img_path).read_bytes()
+            xz = Path(pkg.xz_img_path).read_bytes()
+            self.assertEqual(raw[510:512], b"\x55\xaa")
+            self.assertEqual(lzma.decompress(xz), raw)
+            self.assertTrue(Path(pkg.sbom_path).exists())
+            self.assertTrue(Path(pkg.cap_cert_path).exists())
+            sbom = json.loads(Path(pkg.sbom_path).read_text(encoding="utf-8"))
+            self.assertEqual(sbom["schema"], "tessera.sbom.v1")
+
+    def test_v07_fleet_build_all_and_doctor(self) -> None:
+        doc = check_toolchain_doctor()
+        self.assertTrue(doc["ok"])
+        self.assertTrue(doc["tools"]["clang"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet = build_all_targets(
+                root_dir=ROOT,
+                out_dir=Path(tmp) / "fleet",
+                package_all=False,
+                cache_dir=Path(tmp) / "cas",
+            )
+            self.assertTrue(fleet["ok"], fleet)
+            self.assertEqual(fleet["targets_built"], 10)
+            self.assertTrue(Path(fleet["fleet_report_path"]).exists())
 
 
 if __name__ == "__main__":

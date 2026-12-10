@@ -18,7 +18,7 @@ def format_build_report(report: "BuildReport") -> str:
     lines: List[str] = [
         "",
         "========================================================================",
-        f"  TesseraKit Build Report  [{status}]  {report.image_name} ({report.profile}/{report.arch})",
+        f"  TesseraKit Build Report  [{status}]  {report.image_name} ({report.profile}/{report.arch}, pack={report.capability_pack})",
         "========================================================================",
         f"  1. Build Time : {timing.get('total_ms', 0.0):.2f} ms total "
         f"(graph={timing.get('graph_validation_ms', 0.0):.2f}ms, "

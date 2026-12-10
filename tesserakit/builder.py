@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -16,6 +17,7 @@ from tessera.codegen_c import generate_c
 from tessera.parser import ParseError, parse_source
 from tesserakit.analyzer import analyze_build_modules
 from tesserakit.cache import BuildCache, compute_module_key
+from tesserakit.cap_pack import estimate_footprint_kb, resolve_full_capabilities
 from tesserakit.graph import validate_hardware_graph
 from tesserakit.manifest import load_board, load_image
 from tesserakit.qemu_runner import run_qemu_serial_expect
@@ -38,6 +40,7 @@ class BuildReport:
     static_analysis: Dict[str, object] = field(default_factory=dict)
     suggestions: List[str] = field(default_factory=list)
     cache: Dict[str, object] = field(default_factory=dict)
+    capability_pack: str = "full"
     report_path: Optional[str] = None
 
     def to_dict(self) -> Dict[str, object]:
@@ -46,6 +49,7 @@ class BuildReport:
             "image_name": self.image_name,
             "profile": self.profile,
             "arch": self.arch,
+            "capability_pack": self.capability_pack,
             "estimated_flash_kb": self.estimated_flash_kb,
             "estimated_ram_kb": self.estimated_ram_kb,
             "tcb_blocks": self.tcb_blocks,
@@ -68,11 +72,12 @@ def build_image(
     compile_c: bool = True,
     cache_dir: Optional[Path] = None,
 ) -> BuildReport:
-    """Resolve board + drivers + kernel modules, verify contracts, compile C99, and analyze."""
+    """Resolve full capabilities, verify contracts, compile C99 in parallel, and analyze."""
     t_start = time.perf_counter()
-    image = load_image(image_path)
-    board_path = root_dir / image.board
+    raw_image = load_image(image_path)
+    board_path = root_dir / raw_image.board
     board = load_board(board_path)
+    image = resolve_full_capabilities(raw_image, board, root_dir)
 
     errors: List[Dict[str, object]] = []
     t_graph0 = time.perf_counter()
@@ -80,11 +85,7 @@ def build_image(
     for c in conflicts:
         errors.append(c.to_dict())
 
-    est_flash = 8 if image.profile in ("bare", "rtos") else 64
-    est_ram = 4 if image.profile in ("bare", "rtos") else 32
-    for drv in image.drivers:
-        est_flash += drv.estimated_flash_kb
-        est_ram += drv.estimated_ram_kb
+    est_flash, est_ram = estimate_footprint_kb(image)
 
     if est_flash > image.max_flash_kb:
         errors.append(
@@ -175,6 +176,7 @@ def build_image(
 
     if compile_c and not errors and clang_bin and c_files:
         clang_ok = True
+        uncached: List[Tuple[str, Path, int, str]] = []
         for mod_name, c_file, c_bytes, key, cached_o in c_files:
             obj_file = c_file.with_suffix(".o")
             if cached_o is not None:
@@ -185,36 +187,41 @@ def build_image(
                     {"module": mod_name, "c_bytes": c_bytes, "obj_bytes": obj_size}
                 )
                 artifacts.append(str(obj_file))
-                continue
+            else:
+                uncached.append((mod_name, c_file, c_bytes, key))
 
+        def _compile_one(item: Tuple[str, Path, int, str]):
+            mod_name, c_file, c_bytes, key = item
+            obj_file = c_file.with_suffix(".o")
             proc = subprocess.run(
                 [clang_bin, "-std=c99", "-Wall", "-Wextra", "-Werror", "-c", str(c_file), "-o", str(obj_file)],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            if proc.returncode != 0:
-                clang_ok = False
-                errors.append(
-                    {
-                        "code": "B3001",
-                        "message": f"C99 backend compile failed for {c_file.name}",
-                        "stderr": proc.stderr.strip(),
-                    }
-                )
-            else:
-                if cas is not None:
-                    cas.store(key, c_file, obj_file)
-                obj_size = obj_file.stat().st_size
-                total_obj_bytes += obj_size
-                per_module_sizes.append(
-                    {
-                        "module": mod_name,
-                        "c_bytes": c_bytes,
-                        "obj_bytes": obj_size,
-                    }
-                )
-                artifacts.append(str(obj_file))
+            return mod_name, c_file, c_bytes, key, obj_file, proc
+
+        if uncached:
+            with ThreadPoolExecutor(max_workers=min(8, len(uncached))) as pool:
+                for mod_name, c_file, c_bytes, key, obj_file, proc in pool.map(_compile_one, uncached):
+                    if proc.returncode != 0:
+                        clang_ok = False
+                        errors.append(
+                            {
+                                "code": "B3001",
+                                "message": f"C99 backend compile failed for {c_file.name}",
+                                "stderr": proc.stderr.strip(),
+                            }
+                        )
+                    else:
+                        if cas is not None:
+                            cas.store(key, c_file, obj_file)
+                        obj_size = obj_file.stat().st_size
+                        total_obj_bytes += obj_size
+                        per_module_sizes.append(
+                            {"module": mod_name, "c_bytes": c_bytes, "obj_bytes": obj_size}
+                        )
+                        artifacts.append(str(obj_file))
         clang_compiled = clang_ok
     else:
         for mod_name, _, c_bytes, _, _ in c_files:
@@ -274,6 +281,7 @@ def build_image(
         image_name=image.name,
         profile=image.profile,
         arch=board.arch,
+        capability_pack=image.capability_pack,
         estimated_flash_kb=est_flash,
         estimated_ram_kb=est_ram,
         tcb_blocks=tcb_blocks,
