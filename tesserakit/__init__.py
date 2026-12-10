@@ -8,6 +8,7 @@ from tesserakit.cap_pack import estimate_footprint_kb, resolve_full_capabilities
 from tesserakit.fleet import build_all_targets
 from tesserakit.maintainers import load_maintainers, route_changed_files
 from tesserakit.packager import PackageReport, check_toolchain_doctor, package_target_image
+from tesserakit.pkg_mgr import PackageEntry, PackageManager, load_repo
 from tesserakit.qemu_runner import QemuRunResult, build_qemu_command, run_qemu_serial_expect
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import RpiPackageReport, package_rpi_image
@@ -21,10 +22,13 @@ __all__ = [
     "BuildReport",
     "BuildCache",
     "PackageReport",
+    "PackageEntry",
+    "PackageManager",
     "QemuRunResult",
     "RpiPackageReport",
     "load_board",
     "load_image",
+    "load_repo",
     "load_maintainers",
     "route_changed_files",
     "validate_hardware_graph",

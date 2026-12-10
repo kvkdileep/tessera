@@ -1,0 +1,50 @@
+{
+  "repo": "tessera-official",
+  "packages": [
+    {
+      "name": "tessera-coreutils",
+      "version": "1.0.0",
+      "description": "POSIX coreutils (uname, ls, cat, ps, df, dmesg, ip, service)",
+      "depends": [],
+      "caps": ["sys.inspect", "disk.inspect"],
+      "size_kb": 48,
+      "payload": "userland/coreutils.py"
+    },
+    {
+      "name": "tessera-net-stack",
+      "version": "1.0.0",
+      "description": "Zero-alloc packet pool and HTTP/A2A networking stack",
+      "depends": ["tessera-coreutils"],
+      "caps": ["net.status"],
+      "size_kb": 36,
+      "payload": "net/mini_http.tes"
+    },
+    {
+      "name": "tessera-ocp-suite",
+      "version": "1.0.0",
+      "description": "OCP MCTP, PLDM/RDE, SPDM, Redfish, and hardware sub-agents",
+      "depends": ["tessera-net-stack"],
+      "caps": ["ocp.mctp", "ocp.pldm", "ocp.spdm", "ocp.redfish", "ocp.ras"],
+      "size_kb": 64,
+      "payload": "ocp/spdm.tes"
+    },
+    {
+      "name": "tessera-agent-sdk",
+      "version": "1.0.0",
+      "description": "MCP server, driver scaffolder, and telemetry evolve toolchain",
+      "depends": ["tessera-coreutils"],
+      "caps": ["drv.build", "telemetry.analyze"],
+      "size_kb": 52,
+      "payload": "os_agent/mcp.py"
+    },
+    {
+      "name": "tessera-wasm-rt",
+      "version": "1.0.0",
+      "description": "Sandboxed capability-scoped WebAssembly userland runtime",
+      "depends": ["tessera-coreutils"],
+      "caps": ["sys.inspect"],
+      "size_kb": 96,
+      "payload": "compat/linux_abi.tes"
+    }
+  ]
+}

@@ -33,6 +33,7 @@ from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.maintainers import route_changed_files
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_board, load_image
 from tesserakit.packager import check_toolchain_doctor, package_target_image
+from tesserakit.pkg_mgr import PackageEntry, PackageManager
 from tesserakit.qemu_runner import build_qemu_command, run_qemu_serial_expect
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
@@ -1299,6 +1300,50 @@ int main(void) {
         r_esc = rt.execute_query(op, "cat ../../etc/passwd")
         self.assertFalse(r_esc.ok)
         self.assertEqual(r_esc.error_code, "EACCES")
+
+
+class PackageManagerTests(unittest.TestCase):
+    def test_v095_signed_install_dependencies_tamper_rejection_and_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pm = PackageManager(ROOT / "pkg" / "repo.json", state_dir=Path(tmp) / "pkgdb", root_dir=ROOT)
+            self.assertGreaterEqual(len(pm.search("ocp")), 1)
+
+            # Generation 1: install tessera-ocp-suite (pulls tessera-net-stack + tessera-coreutils)
+            r1 = pm.install("tessera-ocp-suite")
+            self.assertTrue(r1["ok"])
+            self.assertEqual(r1["generation"], 1)
+            self.assertEqual(
+                r1["newly_added"],
+                ["tessera-coreutils", "tessera-net-stack", "tessera-ocp-suite"],
+            )
+            self.assertIn("ocp.spdm", r1["new_capabilities_granted"])
+
+            # Generation 2: install tessera-wasm-rt
+            r2 = pm.install("tessera-wasm-rt")
+            self.assertTrue(r2["ok"])
+            self.assertEqual(r2["generation"], 2)
+
+            # Rollback to generation 1 atomically removes tessera-wasm-rt
+            rb = pm.rollback(1)
+            self.assertTrue(rb["ok"])
+            self.assertNotIn("tessera-wasm-rt", rb["installed"])
+            self.assertIn("tessera-ocp-suite", rb["installed"])
+
+            # Tampered signature must fail install
+            bad = pm.repo["tessera-coreutils"]
+            pm.repo["tessera-coreutils"] = PackageEntry(
+                bad.name,
+                bad.version,
+                bad.description,
+                bad.depends,
+                bad.caps,
+                bad.size_kb,
+                bad.payload,
+                bad.sha256,
+                "0" * 32,
+            )
+            with self.assertRaises(PermissionError):
+                pm.install("tessera-coreutils")
 
 
 if __name__ == "__main__":

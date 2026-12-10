@@ -26,6 +26,7 @@ from tesserakit.graph import diff_capabilities
 from tesserakit.maintainers import route_changed_files
 from tesserakit.manifest import load_image
 from tesserakit.packager import check_toolchain_doctor, package_target_image
+from tesserakit.pkg_mgr import PackageManager
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
 from tesserakit.scale_bench import run_scale_benchmark, scaffold_driver
@@ -126,6 +127,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_svc = sub.add_parser("service", help="Inspect or boot TesseraOS init services")
     p_svc.add_argument("action", choices=["list", "boot", "status"])
     p_svc.add_argument("--root", type=Path, default=Path("."))
+
+    p_pkg = sub.add_parser("pkg", help="Manage signed TesseraOS packages and atomic generations")
+    p_pkg.add_argument("action", choices=["search", "list", "install", "remove", "rollback"])
+    p_pkg.add_argument("target", nargs="?", default="")
+    p_pkg.add_argument("--root", type=Path, default=Path("."))
+    p_pkg.add_argument("--state", type=Path, default=Path(".tessera-cache/pkgdb"))
 
     args = parser.parse_args(argv)
 
@@ -234,6 +241,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             print(json.dumps(sup.summary(), indent=2))
         return 0
+    if args.cmd == "pkg":
+        pm = PackageManager(args.root / "pkg" / "repo.json", state_dir=args.state, root_dir=args.root)
+        if args.action == "search":
+            print(json.dumps({"packages": pm.search(args.target)}, indent=2))
+            return 0
+        if args.action == "list":
+            print(json.dumps(pm.list_installed(), indent=2))
+            return 0
+        if args.action == "install":
+            res = pm.install(args.target)
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
+        if args.action == "remove":
+            res = pm.remove(args.target)
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
+        if args.action == "rollback":
+            gen = int(args.target) if args.target.isdigit() else None
+            res = pm.rollback(gen)
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
     return 1
 
 
