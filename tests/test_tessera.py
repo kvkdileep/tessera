@@ -13,6 +13,7 @@ from email.message import Message
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
+from init.manager import ServiceSupervisor, ServiceUnit, resolve_boot_order
 from os_agent.auth import AgentSession, TokenAuthority
 from os_agent.mcp import TesseraMCPServer
 from os_agent.ocp_subagents import OcpSubAgentCoordinator
@@ -1201,6 +1202,33 @@ class V07FullCapabilitiesTests(unittest.TestCase):
             self.assertTrue(fleet["ok"], fleet)
             self.assertEqual(fleet["targets_built"], 10)
             self.assertTrue(Path(fleet["fleet_report_path"]).exists())
+
+
+class DistroInitTests(unittest.TestCase):
+    def test_v08_service_boot_order_cycle_rejection_and_restart(self) -> None:
+        sup = ServiceSupervisor(ROOT / "services")
+        order = sup.boot_all()
+        self.assertLess(order.index("vfs-mount"), order.index("net-a2a"))
+        self.assertLess(order.index("net-a2a"), order.index("os-agent-shell"))
+        self.assertEqual(sup.summary()["active_services"], 5)
+
+        recovered = sup.simulate_crash_and_recover("net-a2a")
+        self.assertEqual(recovered.status, "active")
+        self.assertEqual(recovered.restarts, 1)
+
+        # Capability-restricted supervisor blocks privileged services cleanly
+        limited = ServiceSupervisor(ROOT / "services", granted_caps={"disk.inspect", "net.status"})
+        limited.boot_all()
+        self.assertEqual(limited.states["net-a2a"].status, "active")
+        self.assertEqual(limited.states["ocp-telemetry"].status, "failed")
+
+        # Cycle detection
+        cyclic = {
+            "a": ServiceUnit("a", "", "rtos", after=["b"]),
+            "b": ServiceUnit("b", "", "rtos", after=["a"]),
+        }
+        with self.assertRaises(ValueError):
+            resolve_boot_order(cyclic)
 
 
 if __name__ == "__main__":

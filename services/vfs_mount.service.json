@@ -1,0 +1,9 @@
+{
+  "name": "vfs-mount",
+  "description": "Capability-scoped VFS & rootfs storage mount service",
+  "profile_min": "rtos",
+  "after": [],
+  "required_caps": ["disk.inspect"],
+  "restart_policy": "always",
+  "health_query": "inspect nvme storage"
+}

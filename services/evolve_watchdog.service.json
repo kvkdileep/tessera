@@ -1,0 +1,9 @@
+{
+  "name": "evolve-watchdog",
+  "description": "Background friction telemetry collector & non-TCB optimization analyzer",
+  "profile_min": "laptop",
+  "after": ["os-agent-shell"],
+  "required_caps": ["telemetry.analyze"],
+  "restart_policy": "on-failure",
+  "health_query": "analyze agent telemetry"
+}

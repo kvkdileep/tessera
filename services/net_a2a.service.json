@@ -1,0 +1,9 @@
+{
+  "name": "net-a2a",
+  "description": "Zero-alloc network stack & authenticated A2A HTTP/JSON gateway",
+  "profile_min": "rtos",
+  "after": ["vfs-mount"],
+  "required_caps": ["net.status"],
+  "restart_policy": "on-failure",
+  "health_query": "network status"
+}

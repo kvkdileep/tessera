@@ -1,0 +1,9 @@
+{
+  "name": "os-agent-shell",
+  "description": "Boot-time Google-search OS Agent interactive terminal",
+  "profile_min": "bare",
+  "after": ["vfs-mount", "net-a2a"],
+  "required_caps": ["sys.inspect"],
+  "restart_policy": "always",
+  "health_query": "check system health"
+}

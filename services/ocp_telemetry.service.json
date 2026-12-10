@@ -1,0 +1,9 @@
+{
+  "name": "ocp-telemetry",
+  "description": "OCP BBMC/HPM FPGA/SPDM/RAS hardware sub-agent supervisor",
+  "profile_min": "server",
+  "after": ["net-a2a"],
+  "required_caps": ["ocp.spdm", "ocp.ras"],
+  "restart_policy": "on-failure",
+  "health_query": "attest pcie peripherals via spdm"
+}

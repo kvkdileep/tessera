@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+from init.manager import ServiceSupervisor
 from os_agent.auth import ALL_AGENT_CAPS, TokenAuthority
 from os_agent.mcp import TesseraMCPServer
 from os_agent.runtime import OSAgentRuntime
@@ -122,6 +123,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_bench.add_argument("--root", type=Path, default=Path("."))
     p_bench.add_argument("--drivers", type=int, default=40)
 
+    p_svc = sub.add_parser("service", help="Inspect or boot TesseraOS init services")
+    p_svc.add_argument("action", choices=["list", "boot", "status"])
+    p_svc.add_argument("--root", type=Path, default=Path("."))
+
     args = parser.parse_args(argv)
 
     if args.cmd == "check":
@@ -221,6 +226,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = run_scale_benchmark(root_dir=args.root, num_drivers=args.drivers)
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
+    if args.cmd == "service":
+        sup = ServiceSupervisor(args.root / "services")
+        if args.action == "boot":
+            order = sup.boot_all()
+            print(json.dumps({"boot_order": order, **sup.summary()}, indent=2))
+        else:
+            print(json.dumps(sup.summary(), indent=2))
+        return 0
     return 1
 
 
