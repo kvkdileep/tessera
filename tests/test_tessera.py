@@ -22,9 +22,10 @@ from tessera.checker import check_module
 from tessera.codegen_c import generate_c
 from tessera.formatter import format_module
 from tessera.parser import parse_source
-from tesserakit.builder import simulate_image
+from tesserakit.builder import build_image, simulate_image
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_image
+from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
 
 
@@ -347,6 +348,48 @@ class TesseraKitAndTelemetrySanityTests(unittest.TestCase):
                 cmp_data = rep.size_comparison
                 self.assertFalse(cmp_data["greater_than_official_lite"])
                 self.assertFalse(cmp_data["greater_than_official_desktop"])
+                self.assertIn("static_analysis", rep.build_report)
+                self.assertIn("timing", rep.build_report)
+
+    def test_build_report_includes_timing_size_static_analysis_and_suggestions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "rtos_out"
+            rep = build_image(
+                ROOT / "images" / "iot_rtos.image.json", root_dir=ROOT, out_dir=out_dir
+            )
+            self.assertTrue(rep.ok)
+            self.assertGreater(rep.timing["total_ms"], 0.0)
+            self.assertGreater(rep.size["total_c_bytes"], 0)
+            self.assertGreater(rep.size["total_obj_bytes"], 0)
+            self.assertEqual(rep.static_analysis["modules_analyzed"], 10)
+            self.assertGreater(rep.static_analysis["quality_score"], 0)
+            self.assertTrue(len(rep.suggestions) >= 1)
+            self.assertTrue(Path(rep.report_path).exists())
+
+            rendered = format_build_report(rep)
+            self.assertIn("1. Build Time", rendered)
+            self.assertIn("2. Build Size", rendered)
+            self.assertIn("3. Static Code Analysis", rendered)
+            self.assertIn("4. Suggestions & Improvements", rendered)
+
+            cli_proc = subprocess.run(
+                [
+                    "python3",
+                    str(ROOT / "tessera_cli.py"),
+                    "build",
+                    str(ROOT / "images" / "iot_rtos.image.json"),
+                    "--root",
+                    str(ROOT),
+                    "--out",
+                    str(Path(tmp) / "cli_out"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(cli_proc.returncode, 0, cli_proc.stderr)
+            self.assertIn("TesseraKit Build Report", cli_proc.stdout)
+            self.assertIn("Suggestions & Improvements", cli_proc.stdout)
 
 
 class OSAgentSearchAndA2ATests(unittest.TestCase):

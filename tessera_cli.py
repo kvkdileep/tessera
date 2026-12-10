@@ -20,6 +20,7 @@ from tessera.parser import ParseError, parse_source
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.graph import diff_capabilities
 from tesserakit.manifest import load_image
+from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
 
 
@@ -39,10 +40,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_fmt.add_argument("file", type=Path)
     p_fmt.add_argument("--write", action="store_true", help="Rewrite file in place")
 
-    p_build = sub.add_parser("build", help="Build a TesseraKit image manifest")
+    p_build = sub.add_parser("build", help="Build a TesseraKit image manifest with full analytics report")
     p_build.add_argument("image", type=Path)
     p_build.add_argument("--root", type=Path, default=Path("."))
     p_build.add_argument("--out", type=Path, default=Path("build"))
+    p_build.add_argument("--format", choices=["summary", "json", "both"], default="summary")
 
     p_sim = sub.add_parser("sim", help="Build and simulate an image in Virtual HAL / QEMU")
     p_sim.add_argument("image", type=Path)
@@ -87,7 +89,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_fmt(args.file, args.write)
     if args.cmd == "build":
         rep = build_image(args.image, root_dir=args.root, out_dir=args.out)
-        print(json.dumps(rep.to_dict(), indent=2))
+        if args.format == "json":
+            print(json.dumps(rep.to_dict(), indent=2))
+        elif args.format == "both":
+            print(format_build_report(rep))
+            print(json.dumps(rep.to_dict(), indent=2))
+        else:
+            print(format_build_report(rep))
         return 0 if rep.ok else 1
     if args.cmd == "sim":
         res = simulate_image(args.image, root_dir=args.root, out_dir=args.out)

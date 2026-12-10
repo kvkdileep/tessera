@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 
-from tessera.checker import check_module
+from tessera.ast_nodes import Module
+from tessera.checker import VerificationResult, check_module
 from tessera.codegen_c import generate_c
 from tessera.parser import ParseError, parse_source
+from tesserakit.analyzer import analyze_build_modules
 from tesserakit.graph import validate_hardware_graph
 from tesserakit.manifest import load_board, load_image
 
@@ -27,6 +31,11 @@ class BuildReport:
     clang_compiled: bool
     artifacts: List[str] = field(default_factory=list)
     errors: List[Dict[str, object]] = field(default_factory=list)
+    timing: Dict[str, float] = field(default_factory=dict)
+    size: Dict[str, object] = field(default_factory=dict)
+    static_analysis: Dict[str, object] = field(default_factory=dict)
+    suggestions: List[str] = field(default_factory=list)
+    report_path: Optional[str] = None
 
     def to_dict(self) -> Dict[str, object]:
         return {
@@ -38,6 +47,11 @@ class BuildReport:
             "estimated_ram_kb": self.estimated_ram_kb,
             "tcb_blocks": self.tcb_blocks,
             "clang_compiled": self.clang_compiled,
+            "timing": self.timing,
+            "size": self.size,
+            "static_analysis": self.static_analysis,
+            "suggestions": self.suggestions,
+            "report_path": self.report_path,
             "artifacts": self.artifacts,
             "errors": self.errors,
         }
@@ -46,12 +60,14 @@ class BuildReport:
 def build_image(
     image_path: Path, root_dir: Path, out_dir: Path, compile_c: bool = True
 ) -> BuildReport:
-    """Resolve board + drivers + kernel modules, verify contracts, and emit/compile C99."""
+    """Resolve board + drivers + kernel modules, verify contracts, compile C99, and analyze."""
+    t_start = time.perf_counter()
     image = load_image(image_path)
     board_path = root_dir / image.board
     board = load_board(board_path)
 
     errors: List[Dict[str, object]] = []
+    t_graph0 = time.perf_counter()
     conflicts = validate_hardware_graph(board, image)
     for c in conflicts:
         errors.append(c.to_dict())
@@ -76,42 +92,64 @@ def build_image(
                 "message": f"Estimated RAM {est_ram}KB exceeds budget {image.max_ram_kb}KB",
             }
         )
+    graph_ms = (time.perf_counter() - t_graph0) * 1000.0
 
     out_dir.mkdir(parents=True, exist_ok=True)
     artifacts: List[str] = []
     tcb_blocks = 0
-    c_files: List[Path] = []
+    c_files: List[Tuple[str, Path, int]] = []
+    parsed_modules: List[Tuple[Module, VerificationResult, int]] = []
 
     source_paths = [root_dir / m for m in image.modules] + [
         root_dir / d.source for d in image.drivers
     ]
 
+    verify_ms = 0.0
+    codegen_ms = 0.0
+    total_c_bytes = 0
+
     for src_path in source_paths:
         src_text = src_path.read_text(encoding="utf-8")
+        src_lines = len(src_text.splitlines())
+
+        t_v0 = time.perf_counter()
         try:
             mod = parse_source(src_text, filename=str(src_path))
         except ParseError as exc:
+            verify_ms += (time.perf_counter() - t_v0) * 1000.0
             errors.append(exc.diagnostic.to_dict())
             continue
 
         res = check_module(mod, target_profile=image.profile)
+        verify_ms += (time.perf_counter() - t_v0) * 1000.0
+
+        parsed_modules.append((mod, res, src_lines))
         tcb_blocks += res.tcb_blocks
         for diag in res.diagnostics:
             if diag.severity == "error":
                 errors.append(diag.to_dict())
 
         if res.ok:
+            t_cg0 = time.perf_counter()
             c_code = generate_c(mod, profile=image.profile)
             c_out = out_dir / f"{mod.name}_{image.profile}.c"
             c_out.write_text(c_code, encoding="utf-8")
-            c_files.append(c_out)
+            c_bytes = len(c_code.encode("utf-8"))
+            codegen_ms += (time.perf_counter() - t_cg0) * 1000.0
+
+            total_c_bytes += c_bytes
+            c_files.append((mod.name, c_out, c_bytes))
             artifacts.append(str(c_out))
 
     clang_compiled = False
     clang_bin = shutil.which("clang")
+    t_clang0 = time.perf_counter()
+    total_obj_bytes = 0
+    per_module_sizes: List[Dict[str, object]] = []
+
     if compile_c and not errors and clang_bin and c_files:
         clang_ok = True
-        for c_file in c_files:
+        for mod_name, c_file, c_bytes in c_files:
             obj_file = c_file.with_suffix(".o")
             proc = subprocess.run(
                 [clang_bin, "-std=c99", "-Wall", "-Wextra", "-Werror", "-c", str(c_file), "-o", str(obj_file)],
@@ -129,10 +167,63 @@ def build_image(
                     }
                 )
             else:
+                obj_size = obj_file.stat().st_size
+                total_obj_bytes += obj_size
+                per_module_sizes.append(
+                    {
+                        "module": mod_name,
+                        "c_bytes": c_bytes,
+                        "obj_bytes": obj_size,
+                    }
+                )
                 artifacts.append(str(obj_file))
         clang_compiled = clang_ok
+    else:
+        for mod_name, _, c_bytes in c_files:
+            per_module_sizes.append(
+                {"module": mod_name, "c_bytes": c_bytes, "obj_bytes": 0}
+            )
+    clang_ms = (time.perf_counter() - t_clang0) * 1000.0
 
-    return BuildReport(
+    per_module_sizes.sort(key=lambda item: int(item["obj_bytes"]) or int(item["c_bytes"]), reverse=True)
+
+    t_an0 = time.perf_counter()
+    sa_report, suggestions = analyze_build_modules(
+        parsed_modules=parsed_modules,
+        board=board,
+        image=image,
+        estimated_flash_kb=est_flash,
+        estimated_ram_kb=est_ram,
+        obj_bytes_total=total_obj_bytes,
+    )
+    analysis_ms = (time.perf_counter() - t_an0) * 1000.0
+    total_ms = (time.perf_counter() - t_start) * 1000.0
+
+    timing = {
+        "total_ms": round(total_ms, 2),
+        "graph_validation_ms": round(graph_ms, 2),
+        "parse_and_verify_ms": round(verify_ms, 2),
+        "codegen_ms": round(codegen_ms, 2),
+        "clang_compile_ms": round(clang_ms, 2),
+        "analysis_ms": round(analysis_ms, 2),
+    }
+
+    size_summary: Dict[str, object] = {
+        "total_c_bytes": total_c_bytes,
+        "total_obj_bytes": total_obj_bytes,
+        "total_obj_kb": round(total_obj_bytes / 1024.0, 2),
+        "total_artifact_bytes": total_c_bytes + total_obj_bytes,
+        "estimated_flash_kb": est_flash,
+        "max_flash_kb": image.max_flash_kb,
+        "flash_utilization_pct": round((est_flash / image.max_flash_kb) * 100.0, 2) if image.max_flash_kb else 0.0,
+        "estimated_ram_kb": est_ram,
+        "max_ram_kb": image.max_ram_kb,
+        "ram_utilization_pct": round((est_ram / image.max_ram_kb) * 100.0, 2) if image.max_ram_kb else 0.0,
+        "per_module_sizes": per_module_sizes,
+    }
+
+    report_file = out_dir / "build_report.json"
+    report = BuildReport(
         ok=len(errors) == 0,
         image_name=image.name,
         profile=image.profile,
@@ -143,7 +234,14 @@ def build_image(
         clang_compiled=clang_compiled,
         artifacts=artifacts,
         errors=errors,
+        timing=timing,
+        size=size_summary,
+        static_analysis=sa_report.to_dict(),
+        suggestions=suggestions,
+        report_path=str(report_file),
     )
+    report_file.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+    return report
 
 
 def simulate_image(

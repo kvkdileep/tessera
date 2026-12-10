@@ -52,6 +52,7 @@ class RpiPackageReport:
     aarch64_objects_compiled: int
     size_comparison: Dict[str, object]
     flash_instructions: List[str]
+    build_report: Dict[str, object]
 
     def to_dict(self) -> Dict[str, object]:
         return asdict(self)
@@ -305,4 +306,5 @@ def package_rpi_image(
             f"2. Flash raw image: `sudo dd if={raw_path} of=/dev/rdiskN bs=1m status=progress` (or select `{xz_path}` in Raspberry Pi Imager -> Use Custom).",
             f"3. For Pi 4, add start4.elf + fixup4.dat + bcm2711-rpi-4-b.dtb onto the mounted TESSERA boot partition.",
         ],
+        build_report=build_rep.to_dict(),
     )
