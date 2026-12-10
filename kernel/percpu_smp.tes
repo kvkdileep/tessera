@@ -1,0 +1,25 @@
+module percpu_smp
+profiles [bare, rtos, mobile, laptop, server]
+
+cap_decl ipi_bus: IPC(ipi_bus)
+
+struct CpuRunqueue {
+    cpu_id: u32,
+    runnable_count: u32,
+    active_task_id: u32,
+}
+
+@pre(cpu_id <= 255)
+@prove((cpu_id &255) <= 255)
+fn percpu_slot_index(cpu_id: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 40) {
+    return cpu_id &255
+}
+
+@pre(target_cpu <= 255)
+fn smp_send_ipi_resched(ipi: cap<IPC(ipi_bus)>, target_cpu: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 140) {
+    let slot: u32 = percpu_slot_index(target_cpu)
+    trusted_hw @invariant(ipi_target_cpu_valid) {
+        ipi.write_reg(0x00, slot)
+    }
+    return 1
+}

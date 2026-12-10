@@ -21,9 +21,11 @@ from tessera.formatter import format_module
 from tessera.parser import ParseError, parse_source
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.graph import diff_capabilities
+from tesserakit.maintainers import route_changed_files
 from tesserakit.manifest import load_image
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
+from tesserakit.scale_bench import run_scale_benchmark, scaffold_driver
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -48,6 +50,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_build.add_argument("--root", type=Path, default=Path("."))
     p_build.add_argument("--out", type=Path, default=Path("build"))
     p_build.add_argument("--format", choices=["summary", "json", "both"], default="summary")
+    p_build.add_argument("--no-cache", action="store_true")
 
     p_sim = sub.add_parser("sim", help="Build and simulate an image in Virtual HAL / QEMU")
     p_sim.add_argument("image", type=Path)
@@ -96,6 +99,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_mcp.add_argument("--root", type=Path, default=Path("."))
     p_mcp.add_argument("--secret", type=str, default="tessera-dev-secret")
 
+    p_maint = sub.add_parser("maintainers", help="Route changed files to owning subsystems and required checks")
+    p_maint.add_argument("files", nargs="+")
+    p_maint.add_argument("--root", type=Path, default=Path("."))
+
+    p_newdrv = sub.add_parser("new-driver", help="Scaffold a canonical capability-scoped driver skeleton")
+    p_newdrv.add_argument("name", type=str)
+    p_newdrv.add_argument("--mmio", required=True, type=str)
+    p_newdrv.add_argument("--write", type=Path, default=None)
+
+    p_bench = sub.add_parser("scale-bench", help="Benchmark O(changed) incremental CAS rebuilds across N drivers")
+    p_bench.add_argument("--root", type=Path, default=Path("."))
+    p_bench.add_argument("--drivers", type=int, default=40)
+
     args = parser.parse_args(argv)
 
     if args.cmd == "check":
@@ -103,7 +119,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "fmt":
         return _cmd_fmt(args.file, args.write)
     if args.cmd == "build":
-        rep = build_image(args.image, root_dir=args.root, out_dir=args.out)
+        cache_dir = None if args.no_cache else (args.root / ".tessera-cache" / "cas")
+        rep = build_image(args.image, root_dir=args.root, out_dir=args.out, cache_dir=cache_dir)
         if args.format == "json":
             print(json.dumps(rep.to_dict(), indent=2))
         elif args.format == "both":
@@ -166,6 +183,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         authority = TokenAuthority(secret=args.secret.encode("utf-8"))
         TesseraMCPServer(root_dir=args.root, authority=authority).serve_stdio()
         return 0
+    if args.cmd == "maintainers":
+        res = route_changed_files(args.root / "MAINTAINERS.json", args.files)
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.cmd == "new-driver":
+        src = scaffold_driver(args.name, mmio_region=args.mmio)
+        if args.write is not None:
+            args.write.parent.mkdir(parents=True, exist_ok=True)
+            args.write.write_text(src, encoding="utf-8")
+        else:
+            sys.stdout.write(src)
+        return 0
+    if args.cmd == "scale-bench":
+        res = run_scale_benchmark(root_dir=args.root, num_drivers=args.drivers)
+        print(json.dumps(res, indent=2))
+        return 0 if res["ok"] else 1
     return 1
 
 

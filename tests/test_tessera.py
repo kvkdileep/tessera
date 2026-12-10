@@ -26,10 +26,12 @@ from tessera.formatter import format_module
 from tessera.parser import parse_source
 from tesserakit.builder import build_image, simulate_image
 from tesserakit.graph import diff_capabilities, validate_hardware_graph
+from tesserakit.maintainers import route_changed_files
 from tesserakit.manifest import BoardSpec, DriverDecl, ImageSpec, load_image
 from tesserakit.qemu_runner import build_qemu_command, run_qemu_serial_expect
 from tesserakit.reporter import format_build_report
 from tesserakit.rpi_flash import package_rpi_image
+from tesserakit.scale_bench import run_scale_benchmark, scaffold_driver
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -897,6 +899,88 @@ fn bad_fn() -> u32 effect(no_alloc, no_panic) {
             assert evo["pr_envelope"] is not None
             self.assertTrue(evo["pr_envelope"]["branch"].startswith("evolve/auto-"))
             self.assertFalse(evo["pr_envelope"]["tcb_touched"])
+
+
+class V05LinuxScaleTests(unittest.TestCase):
+    def test_v05_maintainers_routing_distinguishes_tcb_vs_drivers(self) -> None:
+        drv_route = route_changed_files(ROOT / "MAINTAINERS.json", ["drivers/uart_16550.tes"])
+        self.assertFalse(drv_route["tcb_critical"])
+        self.assertIn("driver-subsystem-agents", drv_route["maintainers"])
+
+        tcb_route = route_changed_files(ROOT / "MAINTAINERS.json", ["tessera/checker.py", "drivers/uart_16550.tes"])
+        self.assertTrue(tcb_route["tcb_critical"])
+        self.assertTrue(tcb_route["requires_human_tcb_signoff"])
+
+    def test_v05_smp_slab_vfs_compile_and_execute_with_clang(self) -> None:
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            smp_c = tmp_path / "percpu_smp.c"
+            slab_c = tmp_path / "slab_region.c"
+            vfs_c = tmp_path / "vfs_cap.c"
+            main_c = tmp_path / "scale_main.c"
+            bin_out = tmp_path / "scale_bin"
+
+            smp_c.write_text(
+                generate_c(parse_source((ROOT / "kernel" / "percpu_smp.tes").read_text(encoding="utf-8")), profile="server"),
+                encoding="utf-8",
+            )
+            slab_c.write_text(
+                generate_c(parse_source((ROOT / "kernel" / "slab_region.tes").read_text(encoding="utf-8")), profile="server"),
+                encoding="utf-8",
+            )
+            vfs_c.write_text(
+                generate_c(parse_source((ROOT / "kernel" / "vfs_cap.tes").read_text(encoding="utf-8")), profile="server"),
+                encoding="utf-8",
+            )
+            main_c.write_text(
+                """
+#include <stdint.h>
+#include <assert.h>
+
+typedef struct { uintptr_t base; uint32_t size; uint32_t irq; } tess_cap_t;
+typedef struct { uintptr_t base; uint32_t capacity; uint32_t used; } tess_pool_t;
+
+uint32_t percpu_slot_index(uint32_t cpu_id);
+uint32_t slab_next_free(tess_pool_t p, uint32_t head);
+uint32_t vfs_read_checked(tess_cap_t bus, uint32_t rights_mask, uint32_t read_len);
+
+int main(void) {
+    assert(percpu_slot_index(7) == 7);
+    tess_pool_t p = {0x1000u, 64u, 0u};
+    assert(slab_next_free(p, 63) == 0);
+    tess_cap_t vfs = {0x2000u, 0x100u, 0u};
+    assert(vfs_read_checked(vfs, 0x01, 512) == 512);
+    assert(vfs_read_checked(vfs, 0x00, 512) == 0);
+    return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [clang, "-std=c99", "-Wall", "-Wextra", "-Werror", str(smp_c), str(slab_c), str(vfs_c), str(main_c), "-o", str(bin_out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            run = subprocess.run([str(bin_out)], capture_output=True, text=True, check=False)
+            self.assertEqual(run.returncode, 0)
+
+    def test_v05_cas_incremental_cache_and_scale_benchmark(self) -> None:
+        res = run_scale_benchmark(root_dir=ROOT, num_drivers=20, compile_c=True)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["cold_cache"]["misses"], 20)
+        self.assertEqual(res["warm_cache"]["hits"], 19)
+        self.assertEqual(res["warm_cache"]["misses"], 1)
+        self.assertGreater(res["incremental_speedup_x"], 1.5)
+
+    def test_v05_scaffold_driver_passes_check_and_fmt(self) -> None:
+        src = scaffold_driver("can_bus", "can0")
+        mod = parse_source(src, filename="can_bus.tes")
+        self.assertTrue(check_module(mod, target_profile="rtos").ok)
+        self.assertEqual(format_module(mod), src)
 
 
 if __name__ == "__main__":

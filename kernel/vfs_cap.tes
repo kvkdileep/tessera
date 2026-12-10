@@ -1,0 +1,25 @@
+module vfs_cap
+profiles [rtos, mobile, laptop, server]
+
+cap_decl vfs_bus: IPC(vfs_bus)
+
+linear struct FileHandle {
+    inode_id: u32,
+    offset: u32,
+    rights_mask: u32,
+}
+
+@pre(read_len <= 4096)
+fn vfs_read_checked(bus: cap<IPC(vfs_bus)>, rights_mask: u32, read_len: u32) -> u32 effect(no_alloc, no_panic, wcet <= 180) {
+    if (rights_mask &0x01) == 0 {
+        return 0
+    }
+    bus.write_reg(0x04, read_len)
+    return read_len
+}
+
+fn vfs_close_handle(bus: cap<IPC(vfs_bus)>, fh: FileHandle) -> u32 effect(no_alloc, no_panic, wcet <= 90) {
+    consume(fh)
+    bus.write_reg(0x08, 1)
+    return 1
+}

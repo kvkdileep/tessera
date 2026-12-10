@@ -1,0 +1,60 @@
+{
+  "subsystems": [
+    {
+      "name": "Compiler & Verifier Core (TCB)",
+      "paths": ["tessera/"],
+      "maintainers": ["tcb-core-maintainers"],
+      "tcb_critical": true,
+      "required_checks": ["unittest", "smt_audit"]
+    },
+    {
+      "name": "Architecture Boot & Traps (TCB)",
+      "paths": ["arch/"],
+      "maintainers": ["arch-maintainers"],
+      "tcb_critical": true,
+      "required_checks": ["unittest", "aarch64_asm"]
+    },
+    {
+      "name": "Kernel Core & Isolation (TCB)",
+      "paths": ["kernel/"],
+      "maintainers": ["kernel-maintainers"],
+      "tcb_critical": true,
+      "required_checks": ["unittest", "clang_c99", "cap_audit"]
+    },
+    {
+      "name": "Hardware Drivers",
+      "paths": ["drivers/"],
+      "maintainers": ["driver-subsystem-agents", "hw-maintainers"],
+      "tcb_critical": false,
+      "required_checks": ["tess_check", "tess_fmt", "diff_caps"]
+    },
+    {
+      "name": "Boards & Image Manifests",
+      "paths": ["boards/", "images/"],
+      "maintainers": ["bsp-agents", "release-maintainers"],
+      "tcb_critical": false,
+      "required_checks": ["graph_validate", "budget_check"]
+    },
+    {
+      "name": "Zero-Alloc Network Stack",
+      "paths": ["net/"],
+      "maintainers": ["net-subsystem-agents"],
+      "tcb_critical": false,
+      "required_checks": ["unittest", "linear_check", "clang_c99"]
+    },
+    {
+      "name": "OS Agent & MCP Gateway",
+      "paths": ["os_agent/"],
+      "maintainers": ["agent-runtime-maintainers"],
+      "tcb_critical": false,
+      "required_checks": ["unittest", "auth_cap_tests"]
+    },
+    {
+      "name": "TesseraKit & Telemetry",
+      "paths": ["tesserakit/", "telemetry/"],
+      "maintainers": ["build-infra-maintainers"],
+      "tcb_critical": false,
+      "required_checks": ["unittest", "evolve_canary"]
+    }
+  ]
+}

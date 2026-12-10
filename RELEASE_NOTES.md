@@ -8,6 +8,7 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 
 | Release | Commit | Date | Status | Highlights |
 | :--- | :--- | :--- | :--- | :--- |
+| **v0.5.0** | *(HEAD)* | 2026-12-10 | Committed locally (pending push) | Linux-scale `MAINTAINERS` router, CAS incremental cache (`16.6x`), SMP/Slab/VFS, driver scaffolder, `scale-bench` |
 | **v0.4.0** | `bdbab92` | 2026-12-10 | Committed locally (pending push) | Trap vectors, MMU/PMP/IPC, zero-alloc net stack, QEMU runner, SMT `@prove` |
 | **v0.3.0** | `a30d471` | 2026-12-10 | Pushed to `origin/main` | Typed/linear/`@pre` checker, bare-metal boot stubs, MCP server, `tess evolve` |
 | **v0.2.3** | `ab9d73c` | 2026-12-10 | Pushed to `origin/main` | TesseraKit build timing, size analytics, static analysis report, suggestions |
@@ -17,6 +18,15 @@ Complete changelog of every commit and push on `main` (`https://github.com/kvkdi
 | **v0.1.0** | `a6248b5` | 2026-12-10 | Pushed to `origin/main` | Initial language verifier, TesseraKit, multi-profile kernel, agent telemetry |
 
 *(Note: This release-notes commit itself is also local until pushed with `git push origin main`.)*
+
+---
+
+## v0.5.0 — Linux-Scale Federation, Incremental CAS Builds & SMP/Slab/VFS Core
+- **Roadmap & Governance:** Added [docs/LINUX_SCALE_ROADMAP.md](docs/LINUX_SCALE_ROADMAP.md) (`v0.5` → `v0.8`), [MAINTAINERS.json](MAINTAINERS.json), and [tesserakit/maintainers.py](tesserakit/maintainers.py) (`tessera_cli.py maintainers`) routing changed files to subsystem owners and TCB gates.
+- **Incremental CAS Build Cache:** Added [tesserakit/cache.py](tesserakit/cache.py) integrated into [tesserakit/builder.py](tesserakit/builder.py) and [tesserakit/reporter.py](tesserakit/reporter.py), skipping unchanged `clang` compilations (`50`-driver benchmark: `915.52 ms` cold → `55.07 ms` incremental, **`16.62x` speedup**, `98.0%` hit rate).
+- **Scalable Kernel Primitives (`kernel/`):** Added [kernel/percpu_smp.tes](kernel/percpu_smp.tes) (`percpu_slot_index`, `smp_send_ipi_resched`), [kernel/slab_region.tes](kernel/slab_region.tes) (`linear struct SlabObject`, `pool<SlabObject, 64>`), and [kernel/vfs_cap.tes](kernel/vfs_cap.tes) (`linear struct FileHandle`, capability-checked VFS reads/closes).
+- **Driver SDK & Scale Benchmark:** Added [tesserakit/scale_bench.py](tesserakit/scale_bench.py) (`tessera_cli.py new-driver`, `tessera_cli.py scale-bench`).
+- **Verification:** `26 / 26` tests passing; `7 / 7` workspace image manifests verified.
 
 ---
 

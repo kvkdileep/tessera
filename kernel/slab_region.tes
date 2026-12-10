@@ -1,0 +1,23 @@
+module slab_region
+profiles [bare, rtos, mobile, laptop, server]
+
+linear struct SlabObject {
+    slab_id: u32,
+    obj_index: u32,
+    size_bytes: u32,
+}
+
+@pre(head <= 63)
+@prove((head &63) <= 63)
+fn slab_next_free(p: pool<SlabObject,64>, head: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 60) {
+    if p.capacity == 0 {
+        return 0
+    }
+    return (head + 1) &63
+}
+
+@pre(head <= 63)
+fn slab_release_object(obj: SlabObject, head: u32) -> u32 effect(irq_safe, no_alloc, no_panic, wcet <= 50) {
+    consume(obj)
+    return (head + 1) &63
+}

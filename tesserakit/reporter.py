@@ -32,6 +32,14 @@ def format_build_report(report: "BuildReport") -> str:
         f"({size.get('flash_utilization_pct', 0.0):.1f}%) | "
         f"RAM {report.estimated_ram_kb}/{size.get('max_ram_kb', 0)} KB "
         f"({size.get('ram_utilization_pct', 0.0):.1f}%)",
+    ]
+    if report.cache.get("enabled"):
+        lines.append(
+            f"     CAS Cache  : hits={report.cache.get('hits', 0)}, "
+            f"misses={report.cache.get('misses', 0)} "
+            f"({report.cache.get('hit_rate_pct', 0.0):.1f}% hit rate)"
+        )
+    lines.extend([
         "  3. Static Code Analysis:",
         f"     Grade / Score : {sa.get('grade', 'N/A')} ({sa.get('quality_score', 0)}/100) | "
         f"Modules={sa.get('modules_analyzed', 0)}, Functions={sa.get('total_functions', 0)}, "
@@ -45,7 +53,7 @@ def format_build_report(report: "BuildReport") -> str:
         f"IRQs={sa.get('board_irq_utilization', '0/0')}, "
         f"MMIO={sa.get('board_mmio_utilization', '0/0')}, "
         f"findings={len(sa.get('findings', []))}",
-    ]
+    ])
 
     mod_sizes = size.get("per_module_sizes", [])
     if mod_sizes:
