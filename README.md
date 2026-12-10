@@ -2,6 +2,8 @@
 
 **Tessera** is an agent-native, capability-secure systems programming language (`.tes`), multi-profile OS/RTOS/Firmware/Server kernel substrate (**TesseraCore**), declarative build system (**TesseraKit**), and boot-time **OS Agent Search Terminal**.
 
+> **Why Tessera?** Read [VISION.md](VISION.md) to learn the project's intent and how humans and AI agents can contribute.
+
 ## Repository Layout
 - `tessera/` — Compiler frontend: lexer, parser, effect/capability/WCET/TCB verifier with machine-applicable JSON `fixit`s, canonical formatter, and freestanding C99 backend.
 - `tesserakit/` — Declarative Yocto-replacement image builder: board/driver manifest loader, MMIO/IRQ conflict detector, `diff-caps` privilege auditor, `clang` C99 compiler check, and Virtual HAL / QEMU simulation runner.
